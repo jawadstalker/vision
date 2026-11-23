@@ -1,0 +1,15 @@
+# MEASURE the real car before data collection and update these values.
+target:
+  name: peugeot_206_hatchback
+  height_m: 1.432
+  width_m: 1.652
+
+paths:
+  calibration: configs/calibration.yaml
+
+distance:
+  size_method:
+    min_px: 8          # below this bbox height -> estimate rejected
+    rel_ref: 0.05      # 1px error causing 5% distance error -> weight 0.5
+  ground_method:
+    rel_ref: 0.03

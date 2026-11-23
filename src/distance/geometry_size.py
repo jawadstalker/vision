@@ -1,0 +1,49 @@
+"""Method A: distance from the real size of the target and its size in pixels.
+
+Z = fy * H / h_px   (depth along optical axis)
+range = Z * |ray|   (converted to straight-line distance so it is comparable
+                     with the ground-plane method)
+
+The weight models how much ONE pixel of bbox error changes the result:
+relative error = 1 / h_px.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from ..calibration.camera_model import CameraCalib
+from .types import DistanceEstimate
+
+
+def estimate(calib: CameraCalib, bbox_xyxy, conf: float, target_height_m: float, *,
+             img_size: tuple[int, int] | None = None, min_px: float = 8.0,
+             rel_ref: float = 0.05, border_px: int = 2) -> DistanceEstimate:
+    x1, y1, x2, y2 = map(float, bbox_xyxy)
+    xc = 0.5 * (x1 + x2)
+    (u_t, v_t), (u_b, v_b) = calib.undistort_points([[xc, y1], [xc, y2]])
+    h_px = v_b - v_t
+
+    if h_px < min_px:
+        return DistanceEstimate("size", None, 0.0, {"reason": "too_small", "h_px": float(h_px)})
+
+    z = calib.fy * target_height_m / h_px
+    uc, vc = 0.5 * (u_t + u_b), 0.5 * (v_t + v_b)
+    ray_norm = float(np.sqrt(((uc - calib.cx) / calib.fx) ** 2
+                             + ((vc - calib.cy) / calib.fy) ** 2 + 1.0))
+    rng = z * ray_norm
+
+    rel = 1.0 / h_px
+    w_size = 1.0 / (1.0 + (rel / rel_ref) ** 2)
+    w_conf = float(np.clip(conf, 0.0, 1.0))
+    truncated = False
+    if img_size is not None:
+        W, H = img_size
+        truncated = (x1 <= border_px or y1 <= border_px
+                     or x2 >= W - border_px or y2 >= H - border_px)
+    w_border = 0.3 if truncated else 1.0
+
+    return DistanceEstimate(
+        "size", float(rng), float(w_size * w_conf * w_border),
+        {"h_px": float(h_px), "depth_m": float(z), "rel_err_per_px": float(rel),
+         "truncated": bool(truncated)},
+    )
