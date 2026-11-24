@@ -7,6 +7,15 @@ target:
 paths:
   calibration: configs/calibration.yaml
 
+detection:
+  weights: yolov8s.pt     # replace with your fine-tuned weights after training
+  imgsz: 1280             # far cars are tiny: use the largest size your GPU allows
+  conf: 0.25
+  iou: 0.7
+  classes: [2]            # COCO: 2 = car (target height_m below is for cars only)
+  device: null            # null = auto, or "cpu", "0"
+  tracker: bytetrack.yaml
+
 distance:
   size_method:
     min_px: 8            # below this bbox height -> estimate rejected
