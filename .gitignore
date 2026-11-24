@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Test / tooling caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# IDEs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Project data (large / private): keep folder structure only
+data/*
+!data/calib_images/
+data/calib_images/*
+!data/calib_images/.gitkeep
+
+# Models, weights, training outputs
+*.pt
+*.pth
+*.onnx
+*.engine
+*.weights
+runs/
+outputs/
+weights/
+
+# Media and logs
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.log
+
+# Local secrets / env
+.env
+*.local
