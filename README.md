@@ -17,3 +17,9 @@ Pipeline: YOLO + ByteTrack -> size method + ground-plane method -> weighted fusi
 
 ## Evaluate (ground-truth csv: header `t,distance_m`)
     python -m src.cli.evaluate --gt data/gt_test1.csv --pred outputs/predictions.csv --track-id 1
+
+## Data + training (Windows paths work the same: use backslashes or forward slashes)
+    python -m src.cli.extract_frames --dir data/raw --every-sec 1      # frames to label
+    # label images (class 0 = car), save YOLO .txt files in data/labeled/<video>/labels/
+    python -m src.cli.make_dataset                                     # split BY VIDEO (frozen)
+    python -m src.cli.train --epochs 100 --batch 8 --device 0
