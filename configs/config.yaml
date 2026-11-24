@@ -9,7 +9,32 @@ paths:
 
 distance:
   size_method:
-    min_px: 8          # below this bbox height -> estimate rejected
-    rel_ref: 0.05      # 1px error causing 5% distance error -> weight 0.5
+    min_px: 8            # below this bbox height -> estimate rejected
+    rel_ref: 0.05        # 1px error causing 5% distance error -> weight 0.5
   ground_method:
     rel_ref: 0.03
+  fusion:
+    min_weight: 0.05     # methods below this are dropped
+  filter:                # temporal Kalman filter (tune on Validation)
+    accel_sigma: 3.0     # m/s^2, how fast distance rate may change
+    sigma_rel: 0.05      # relative measurement noise at weight 1
+    gate: 3.5            # innovation gate (sigmas) for outlier rejection
+    max_rejects: 5       # consecutive rejects before the filter re-initializes
+    max_age_s: 2.0       # drop a track filter after this long without updates
+
+confidence:              # tune weights/thresholds on Validation ONLY, then freeze
+  weights:
+    det: 1.0
+    size: 1.5
+    visibility: 1.0
+    support: 1.0
+    agreement: 1.0
+    sharpness: 0.5
+    temporal: 1.0
+  size_half_px: 20.0     # bbox height giving size factor 0.5
+  agreement_ref: 0.15    # relative disagreement giving agreement factor 0.5
+  temporal_ref: 0.05     # relative filter std giving temporal factor 0.5
+  min_track_frames: 5
+  sharpness_ref: 100.0
+  level_high: 0.6
+  level_medium: 0.35
