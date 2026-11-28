@@ -24,6 +24,7 @@ class DistanceOutput:
     accepted: bool                   # False -> frame rejected as outlier by the filter
     estimates: tuple[DistanceEstimate, ...] = ()
     factors: dict = field(default_factory=dict)
+    support: float = 0.0             # fusion support in [0, 1] (input weight of the filter)
 
 
 class DistanceEstimator:
@@ -62,4 +63,4 @@ class DistanceEstimator:
             temporal_rel_std=out.std / max(out.value, 1e-6),
             track_frames=self.bank.age_frames(track_id)), self.conf_params)
         return DistanceOutput(track_id, t, out.value, fused.range_m, res.score, res.level,
-                              out.accepted, tuple(ests), res.factors)
+                              out.accepted, tuple(ests), res.factors, fused.support)

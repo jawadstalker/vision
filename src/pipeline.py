@@ -33,17 +33,23 @@ class DistancePipeline:
     def __init__(self, backend: TrackerBackend, estimator: DistanceEstimator):
         self.backend, self.estimator = backend, estimator
 
+    def process_detections(self, dets, frame_idx: int, t: float,
+                           frame: np.ndarray | None = None) -> FrameResult:
+        """Distance for already-detected/tracked objects (frame is optional: only used
+        for the sharpness term of the confidence index)."""
+        tracks = []
+        for d in dets:
+            out = self.estimator.update(d.track_id, t, d.bbox, d.conf, frame)
+            tracks.append(TrackResult(d.track_id, d.bbox, d.conf, d.cls, out))
+        return FrameResult(frame_idx, t, tracks)
+
     def process_frame(self, frame: np.ndarray, frame_idx: int, t: float) -> FrameResult:
         w, h = self.estimator.calib.image_size
         if frame.shape[1] != w or frame.shape[0] != h:
             raise ValueError(
                 f"Frame is {frame.shape[1]}x{frame.shape[0]} but the camera was calibrated at "
                 f"{w}x{h}. Use the same resolution or recalibrate.")
-        tracks = []
-        for d in self.backend.process(frame):
-            out = self.estimator.update(d.track_id, t, d.bbox, d.conf, frame)
-            tracks.append(TrackResult(d.track_id, d.bbox, d.conf, d.cls, out))
-        return FrameResult(frame_idx, t, tracks)
+        return self.process_detections(self.backend.process(frame), frame_idx, t, frame)
 
     def run_video(self, path: str | Path, max_frames: int | None = None
                   ) -> Iterator[tuple[np.ndarray, FrameResult]]:
@@ -68,7 +74,15 @@ class DistancePipeline:
 def build_pipeline(cfg: dict, weights: str | None = None) -> DistancePipeline:
     from .detection.tracker import UltralyticsByteTrack
 
-    calib = CameraCalib.load(cfg["paths"]["calibration"])
+    calib_path = Path(cfg["paths"]["calibration"])
+    if not calib_path.exists():
+        raise SystemExit(
+            f"Calibration file not found: {calib_path}\n"
+            "Create one first:\n"
+            "  quick test : python -m src.calibration.approx --video <video> --hfov 70\n"
+            "  real       : python -m src.calibration.intrinsic --images data/calib_images "
+            "--board 9x6 --square 0.025")
+    calib = CameraCalib.load(calib_path)
     det = cfg["detection"]
     backend = UltralyticsByteTrack(
         weights or det["weights"], imgsz=det["imgsz"], conf=det["conf"], iou=det["iou"],

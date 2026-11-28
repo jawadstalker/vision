@@ -23,3 +23,18 @@ Pipeline: YOLO + ByteTrack -> size method + ground-plane method -> weighted fusi
     # label images (class 0 = car), save YOLO .txt files in data/labeled/<video>/labels/
     python -m src.cli.make_dataset                                     # split BY VIDEO (frozen)
     python -m src.cli.train --epochs 100 --batch 8 --device 0
+
+## Public long-range datasets (non-commercial licenses)
+    python -m src.cli.inspect_scene --scene D:\TruckDrive\scene_28_1   # real schema of a downloaded scene
+    python -m src.cli.export_samples --samples data/samples.jsonl --class car=0
+    # -> data/labeled/<video>/{images,labels}  +  data/gt/<video>.csv (range per object)
+
+## Dataset evaluation (multi-object, IoU matching) and full guide
+    python -m src.cli.run_samples --samples data/samples.jsonl --mode oracle --bbox-noise-px 1.0
+    python -m src.cli.evaluate_dataset --gt data/gt --pred outputs/preds
+Persian step-by-step guide: docs/GUIDE_FA.md
+
+## Own recordings: markers, reference distances, filter choice
+    python -m src.cli.mark_markers --source data/static.mp4 --time 2.0      # click ground markers
+    python -m src.cli.make_gt --marks data/marks_test1.csv --out data/gt_test1.csv
+    python -m src.cli.compare_filters --gt data/gt_test1.csv --pred outputs/predictions.csv --track-id 1

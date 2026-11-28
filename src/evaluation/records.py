@@ -7,7 +7,7 @@ from pathlib import Path
 from ..pipeline import FrameResult
 
 FIELDS = ["frame", "t", "track_id", "x1", "y1", "x2", "y2", "det_conf", "range_m",
-          "raw_range_m", "confidence", "level", "accepted"]
+          "raw_range_m", "confidence", "level", "accepted", "support"]
 
 
 def _fmt(v) -> str:
@@ -27,7 +27,7 @@ class PredictionWriter:
             self._w.writerow([fr.frame_idx, f"{fr.t:.4f}", tr.track_id,
                               *(f"{v:.1f}" for v in tr.bbox), f"{tr.det_conf:.3f}",
                               _fmt(o.range_m), _fmt(o.raw_range_m), f"{o.confidence:.4f}",
-                              o.level, int(o.accepted)])
+                              o.level, int(o.accepted), f"{o.support:.4f}"])
 
     def close(self) -> None:
         self._f.close()
