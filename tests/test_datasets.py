@@ -101,3 +101,16 @@ def test_inspector(tmp_path):
     rep = inspect_scene(scene)
     assert "calib_camera_x.json" in rep and "'center'" in rep and "shape (h,w,c) = (20, 30, 3)" in rep
     assert describe({"a": [1, 2]})[0].startswith("dict")
+
+
+def test_inspector_generic_layout(tmp_path):
+    seq = tmp_path / "seq_uuid"
+    (seq / "meta").mkdir(parents=True)
+    (seq / "labels").mkdir()
+    (seq / "meta" / "calib.json").write_text(json.dumps({"camera_0": {"K": [1, 0, 2], "T": [[1, 0], [0, 1]]}}))
+    (seq / "labels" / "0001.json").write_text(json.dumps({"boxes": [{"id": 3, "xyz": [1, 2, 3]}]}))
+    (seq / "labels" / "0002.json").write_text("{}")
+    rep = inspect_scene(seq)
+    assert "other JSON files" in rep
+    assert "meta" in rep and "'camera_0'" in rep
+    assert "labels" in rep and "'boxes'" in rep and "2 json files" in rep

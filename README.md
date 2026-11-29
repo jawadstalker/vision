@@ -38,3 +38,10 @@ Persian step-by-step guide: docs/GUIDE_FA.md
     python -m src.cli.mark_markers --source data/static.mp4 --time 2.0      # click ground markers
     python -m src.cli.make_gt --marks data/marks_test1.csv --out data/gt_test1.csv
     python -m src.cli.compare_filters --gt data/gt_test1.csv --pred outputs/predictions.csv --track-id 1
+
+## Speed, robustness, shake compensation, confidence tuning
+    python -m src.cli.benchmark --video data/test1.mp4 --weights best.pt
+    python -m src.cli.robustness --video data/test1.mp4 --gt data/gt_test1.csv
+    python -m src.cli.save_frame --video data/static.mp4 --time 2.0 --out data/ref.png
+    python -m src.cli.run_demo --video data/test1.mp4 --stabilize-ref data/ref.png
+    python -m src.cli.tune_confidence --gt data/gt --pred outputs/preds        # VALIDATION only

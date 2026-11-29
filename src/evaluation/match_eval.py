@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
+from ..confidence.confidence import FACTOR_KEYS
 from .metrics import confidence_report, rel_errors, summary
 
 DEFAULT_BANDS = ((0, 100), (100, 200), (200, 300), (300, 400), (400, 1000))
@@ -65,14 +66,15 @@ def load_pred(path: Path) -> dict[int, list[dict]]:
         out.setdefault(int(r["frame"]), []).append({
             "box": [float(r["x1"]), float(r["y1"]), float(r["x2"]), float(r["y2"])],
             "range": _f(r["range_m"]), "raw": _f(r["raw_range_m"]), "conf": _f(r["confidence"]),
-            "track": int(r["track_id"]), "t": float(r["t"]), "support": _f(r.get("support", ""))})
+            "track": int(r["track_id"]), "t": float(r["t"]), "support": _f(r.get("support", "")),
+            "factors": [_f(r.get("f_" + k, "")) for k in FACTOR_KEYS]})
     return out
 
 
 def evaluate_video(gt_csv: Path, pred_csv: Path | None, iou_thr: float = 0.5) -> dict:
     gt = load_gt(gt_csv)
     pr = load_pred(pred_csv) if pred_csv and Path(pred_csv).exists() else {}
-    gt_r, p_r, raw_r, conf, matched = [], [], [], [], []
+    gt_r, p_r, raw_r, conf, matched, fac = [], [], [], [], [], []
     fp = 0
     for frame, gts in gt.items():
         prs = pr.get(frame, [])
@@ -82,14 +84,17 @@ def evaluate_video(gt_csv: Path, pred_csv: Path | None, iou_thr: float = 0.5) ->
             if gi in pairs:
                 p = prs[pairs[gi]]
                 p_r.append(p["range"]); raw_r.append(p["raw"]); conf.append(p["conf"])
+                fac.append(p["factors"])
                 matched.append(True)
             else:
                 p_r.append(np.nan); raw_r.append(np.nan); conf.append(np.nan)
+                fac.append([np.nan] * len(FACTOR_KEYS))
                 matched.append(False)
         fp += len(prs) - len(pairs)
     fp += sum(len(v) for f, v in pr.items() if f not in gt)
     return {"gt": np.array(gt_r), "range": np.array(p_r), "raw": np.array(raw_r),
-            "conf": np.array(conf), "matched": np.array(matched, bool), "fp": fp}
+            "conf": np.array(conf), "matched": np.array(matched, bool), "fp": fp,
+            "factors": np.array(fac, dtype=float).reshape(-1, len(FACTOR_KEYS))}
 
 
 def evaluate_dataset(gt_dir: Path, pred_dir: Path, videos: list[str] | None = None,

@@ -23,6 +23,8 @@ DEFAULT_PARAMS: dict = {
     "level_medium": 0.35,
 }
 
+FACTOR_KEYS = ("det", "size", "visibility", "support", "agreement", "sharpness", "temporal")
+
 NEUTRAL_SHARPNESS = 0.7   # used when the frame is unavailable (missing info must not inflate)
 SINGLE_METHOD_AGREEMENT = 0.5
 
@@ -67,6 +69,13 @@ def bbox_sharpness(frame: np.ndarray, bbox_xyxy, ref: float = 100.0) -> float | 
     gray = cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA)
     var = float(cv2.Laplacian(gray, cv2.CV_64F).var())
     return var / (var + ref)
+
+
+def geometric_score(factors, weights) -> np.ndarray:
+    """Same combination as score(), vectorized: factors (n, 7) or (7,) in FACTOR_KEYS order."""
+    f = np.clip(np.asarray(factors, dtype=float), 1e-3, 1.0)
+    w = np.asarray(weights, dtype=float)
+    return np.exp((np.log(f) @ w) / w.sum())
 
 
 def score(inp: ConfidenceInputs, params: dict | None = None) -> ConfidenceResult:

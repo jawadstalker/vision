@@ -51,7 +51,7 @@ def _first_json(files: list[Path]) -> tuple[Path, object] | None:
     return None
 
 
-def inspect_scene(scene: Path, max_json_files: int = 3) -> str:
+def inspect_scene(scene: Path, max_json_files: int = 3, max_other_folders: int = 8) -> str:
     scene = Path(scene)
     lines = [f"SCENE: {scene}", ""]
 
@@ -83,6 +83,21 @@ def inspect_scene(scene: Path, max_json_files: int = 3) -> str:
             lines += ["   " + s for s in describe(found[1], max_depth=6)]
         else:
             lines.append("   (no non-empty json found)")
+
+    shown = {calib_dir, ann_dir}
+    others: dict[Path, list[Path]] = {}
+    for p in sorted(scene.rglob("*.json")):
+        if p.parent not in shown and p.stat().st_size <= 20_000_000:
+            others.setdefault(p.parent, []).append(p)
+    if others:
+        lines += ["", "== other JSON files (first non-empty file of each folder, any dataset layout) =="]
+        for folder, files in list(others.items())[:max_other_folders]:
+            found = _first_json(files[:20])
+            if found:
+                lines.append(f"-- {found[0].relative_to(scene)}  ({len(files)} json files in this folder)")
+                lines += ["   " + s for s in describe(found[1], max_depth=5)]
+        if len(others) > max_other_folders:
+            lines.append(f"... {len(others) - max_other_folders} more folders with json files not shown")
 
     images = sorted(scene.rglob("*.jpg"))[:1]
     if images:

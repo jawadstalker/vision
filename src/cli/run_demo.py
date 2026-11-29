@@ -24,10 +24,15 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=Path("outputs/demo.mp4"))
     ap.add_argument("--csv", type=Path, default=Path("outputs/predictions.csv"))
     ap.add_argument("--max-frames", type=int, default=None)
+    ap.add_argument("--stabilize", action="store_true",
+                    help="camera-shake compensation (fixed camera only)")
+    ap.add_argument("--stabilize-ref", type=Path, default=None,
+                    help="image = zero-shake reference (the frame used for marker calibration)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
-    pipe = build_pipeline(cfg, args.weights)
+    pipe = build_pipeline(cfg, args.weights, stabilize=True if args.stabilize else None,
+                          stabilize_ref=args.stabilize_ref)
 
     cap = cv2.VideoCapture(str(args.video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
