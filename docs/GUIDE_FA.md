@@ -13,7 +13,7 @@
 | ابزار داده (فریم‌گیری، تقسیم بر اساس ویدئو، آموزش) | آماده؛ آموزش اجرا نشده |
 | ابزار داده خودتان (نشانه‌گذاری، ساخت فاصله مرجع، مقایسه فیلترها) | آماده؛ **ابزار کلیک (`mark_markers`) به نمایشگر نیاز دارد و اینجا امتحان نشده** |
 | سرعت (FPS و تأخیر)، آزمون شرایط ناپایدار، جبران لرزش، تنظیم خودکار اطمینان | آماده و تست‌شده روی شبیه‌سازی؛ **روی سخت‌افزار و ویدئوی واقعی شما اجرا نشده** |
-| دیتاست عمومی (TruckDrive) | ابزار عمومی آماده؛ **آداپتور اختصاصی منتظر خروجی `inspect_scene`** |
+| دیتاست عمومی (TruckDrive) | آداپتور نوشته شد و روی داده ساختگی با همان ساختار تست شد؛ **روی فایل‌های واقعی هنوز اجرا نشده** |
 | دقت واقعی روی دوربین شما | هنوز اندازه‌گیری نشده |
 
 ## ۱. نصب و بررسی سلامت
@@ -22,7 +22,7 @@
 pip install -r requirements.txt
 python -m pytest -q
 ```
-باید همه تست‌ها پاس شوند (الان ۷۰ تست). اگر تستی افتاد، خروجی را بفرستید.
+باید همه تست‌ها پاس شوند (الان ۷۹ تست). اگر تستی افتاد، خروجی را بفرستید.
 
 ## ۲. مسیر A: تست سریع روی ویدئوی خودتان
 
@@ -38,33 +38,54 @@ python -m src.cli.run_demo --video data\test1.mp4 --weights yolov8s.pt
 - دقت این حالت به حدس شما از `--hfov` وابسته است.
 - **اگر این دستور (`src.calibration.approx`) هیچ چیزی چاپ نکرد و فایل نساخت:** نسخه قبلی یک باگ داشت (بدون اجرا و بدون پیام). پچ ۷ را نصب کنید؛ اصلاح شده و تست خودکار دارد.
 
-## ۳. مسیر B: ارزیابی روی دیتاست عمومی (TruckDrive)
+## ۳. مسیر B: ارزیابی روی TruckDrive (ساختار تأییدشده روی `scene_28_1`)
 
-مجوز غیرتجاری است (استفاده شخصی و آموزشی مجاز است). حجم کل حدود ۲۸٫۸ ترابایت است؛ **فقط یک صحنه** بگیرید.
+مجوز **غیرتجاری** است (استفاده شخصی و آموزشی مجاز؛ مدل‌های آموزش‌دیده روی آن هم همین محدودیت را دارند). اگر پروژه برای کارفرمای تجاری است، قبل از استفاده بررسی کنید یا از `licensing@torc.ai` تأیید کتبی بگیرید.
 
-۱. در Hugging Face وارد شوید و مجوز را در صفحه `Torc-Robotics/TruckDrive` بپذیرید.
-۲. فایل `download_truckdrive.py` را از همان صفحه (تب Files) ذخیره کنید.
-۳. دانلود یک صحنه (فقط دوربین، کالیبراسیون و برچسب‌ها):
+**۱. آماده‌سازی:** در Hugging Face وارد شوید، مجوز دیتاست `Torc-Robotics/TruckDrive` را بپذیرید و توکن بسازید.
 ```powershell
-pip install huggingface_hub
+pip install -U huggingface_hub
 hf auth login
-python download_truckdrive.py --out D:\TruckDrive --scene scene_28_1 --camera --calibration --annotations --poses --unzip
 ```
-۴. ساختار واقعی فایل‌ها را بخوانید و **فایل خروجی را برای من بفرستید**:
+
+**۲. حجم یک صحنه را ببینید** (چیزی دانلود نمی‌شود):
 ```powershell
-python -m src.cli.inspect_scene --scene D:\TruckDrive\scene_28_1
+python -m src.cli.hf_scene_size --path TruckDrive --shallow --match scene_28
+python -m src.cli.hf_scene_size --path TruckDrive/scene_28_1
 ```
-خروجی در `outputs\scene_schema.txt` ذخیره می‌شود.
-۵. من با آن آداپتور را می‌نویسم و `data\samples.jsonl` ساخته می‌شود.
-۶. بعد از آماده‌شدن آداپتور:
+برای `scene_28_1` کل صحنه ۱۰٫۲ گیگابایت است (لیدار ۴٫۲، دوربین ۳٫۶، عمق ۲٫۲، رادار ۰٫۱۵). فقط دوربین و برچسب‌ها و کالیبراسیون لازم است (حدود ۳٫۶ گیگابایت).
+
+**۳. دانلود:**
 ```powershell
-python -m src.cli.export_samples --samples data\samples.jsonl --class car=0
-python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-noise-px 1.0
-python -m src.cli.evaluate_dataset --gt data\gt --pred outputs\preds
+hf download Torc-Robotics/TruckDrive download_truckdrive.py --repo-type dataset --local-dir D:\TruckDrive_tools
+python D:\TruckDrive_tools\download_truckdrive.py --repo-id Torc-Robotics/TruckDrive --output-dir D:\TruckDrive --scene-ids scene_28_1 --camera --calibration --annotations --poses --unzip --remove-zips-after-unzip
+```
+(بدون `--repo-id` نسخه Hugging Face اسکریپت آدرس مخزن را با `/` اضافه می‌فرستد و خطا می‌دهد. `--all-modalities` و `--all-scenes` نزنید.) صحنه در `D:\TruckDrive\TruckDrive\scene_28_1` قرار می‌گیرد.
+
+**۴. بازرسی:**
+```powershell
+python -m src.cli.inspect_scene --scene D:\TruckDrive\TruckDrive\scene_28_1
+python -m src.cli.inspect_details --scene D:\TruckDrive\TruckDrive\scene_28_1
+```
+
+**۵. تبدیل به قالب پروژه:**
+```powershell
+python -m src.cli.adapt_truckdrive --scene D:\TruckDrive\TruckDrive\scene_28_1 --out data\samples.jsonl
+```
+- هر دوربین یک «ویدئو» می‌شود (`scene_28_1__forward_left_narrow` و غیره). به‌طور پیش‌فرض دو دوربین باریک (۳۰ درجه) و دوربین میانی (۶۰ درجه) استفاده می‌شوند؛ دوربین‌های واید مدل اعوجاج `equidistant` دارند و ردشان می‌کنم.
+- از جعبه ۲دی خود دیتاست و فاصله مستقیم دوربین تا مرکز جعبه ۳دی استفاده می‌شود. خط **`[check] ... OK`** در خروجی بررسی می‌کند فاصله‌ها و جعبه‌ها با هم می‌خوانند. اگر `FAILED` چاپ شد، به فاصله‌ها اعتماد نکنید و خروجی را بفرستید.
+- فقط کلاس‌های `Vehicle-Passenger` و `Vehicle` با ارتفاع ۱٫۱ تا ۲٫۲ متر نگه داشته می‌شوند (کامیون‌ها کنار گذاشته می‌شوند).
+
+**۶. ارزیابی:**
+```powershell
+python -m src.cli.export_samples --samples data\samples.jsonl --class car=0 --max-range 500 --no-copy-images
+python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-noise-px 1.0 --target-height 1.5
+python -m src.cli.evaluate_dataset --gt data\gt --pred outputs\preds --bands 0-100,100-200,200-300,300-400,400-500
 python -m src.cli.compare_filters --gt data\gt --pred outputs\preds
 ```
-- حالت `oracle` از جعبه‌های واقعی دیتاست استفاده می‌کند و فقط **بخش فاصله‌یابی** را می‌سنجد. `--bbox-noise-px` لرزش تشخیص‌دهنده و `--drop-prob 0.3` از دست رفتن ۳۰٪ تشخیص‌ها را شبیه‌سازی می‌کند.
-- `--mode yolo --weights ...` همان کار را با تشخیص‌دهنده واقعی می‌کند.
+- `--target-height 1.5` ارتفاع تقریبی خودروی سواری است. ارتفاع واقعی خودروها متفاوت است، پس مقداری سوگیری از خود این فرض می‌آید (ستون `height_m` در فایل‌های `data\gt` ارتفاع واقعی هر شیء را دارد).
+- حالت `oracle` از جعبه‌های واقعی دیتاست استفاده می‌کند و فقط **بخش فاصله‌یابی** را می‌سنجد. `--drop-prob 0.3` از دست رفتن ۳۰٪ تشخیص‌ها را شبیه‌سازی می‌کند.
+- حالت `--mode yolo --weights ...` همین کار را با تشخیص‌دهنده واقعی می‌کند (برای آن تصاویر لازم‌اند: `--no-copy-images` را برندارید و دستور `export_samples` بدون آن اجرا شود).
 
 **خواندن گزارش `evaluate_dataset`:**
 - `recall`: چند درصد ماشین‌های واقعی پیدا شدند (در بردهای دور معمولاً افت می‌کند).
@@ -73,7 +94,10 @@ python -m src.cli.compare_filters --gt data\gt --pred outputs\preds
 - `Spearman` اطمینان: باید مثبت و واضح باشد.
 - `false positives` شامل ماشین‌هایی است که دیتاست برچسب نزده؛ همه‌اش خطای مدل نیست.
 
-**محدودیت‌ها:** روش سطح زمین روی این داده خاموش است (دوربین متحرک و جاده صاف نیست). جعبه‌های دوبعدی از تصویر کردن جعبه سه‌بعدی ساخته می‌شوند و از جعبه تشخیص‌دهنده گشادترند؛ کمی سوگیری انتظار داشته باشید.
+**محدودیت‌ها:**
+- خودرو در حال حرکت است (حدود ۱۰۰ کیلومتر بر ساعت) و جاده صاف نیست؛ پس روش سطح زمین روی این داده خاموش است.
+- یک صحنه فقط ۲۰ ثانیه است: برای نتیجه‌گیری و آموزش به چند صحنه نیاز دارید. دوربین‌های **یک صحنه** با هم در یک بخش (Train/Val/Test) می‌مانند (`make_dataset` بر اساس پیشوند `<صحنه>__` تقسیم می‌کند)، و حداقل ۳ صحنه لازم است.
+- جعبه ۲دی دیتاست جعبه تشخیص‌دهنده نیست؛ ابتدا ببینید در چه شرایطی (`occluded` و غیره) کم‌کیفیت است (کلیدهای جعبه را `adapt_truckdrive` چاپ می‌کند).
 
 ## ۴. مسیر C: داده خودتان (برای نتیجه نهایی)
 

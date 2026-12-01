@@ -27,10 +27,12 @@ import shutil
 from collections import Counter
 from pathlib import Path
 
+from types import SimpleNamespace
+
 from .cuboid import project_cuboid
 
 GT_FIELDS = ["t", "frame", "obj_id", "cls", "x1", "y1", "x2", "y2",
-             "range_m", "depth_m", "visibility"]
+             "range_m", "depth_m", "visibility", "height_m"]
 
 
 def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
@@ -66,12 +68,24 @@ def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
                 if cls not in class_ids:
                     stats["dropped_class"] += 1
                     continue
-                proj = project_cuboid(ob["center"], ob["size_lwh"], ob.get("yaw", 0.0),
-                                      s["T_cam_from_ann"], s["K"], s.get("dist"),
-                                      (W, H), min_visibility=min_visibility)
-                if proj is None:
-                    stats["dropped_not_visible"] += 1
-                    continue
+                if "bbox_xyxy" in ob:                      # dataset-provided 2D box + range
+                    bx1, by1, bx2, by2 = (float(v) for v in ob["bbox_xyxy"])
+                    bx1, bx2 = max(min(bx1, bx2), 0.0), min(max(bx1, bx2), float(W))
+                    by1, by2 = max(min(by1, by2), 0.0), min(max(by1, by2), float(H))
+                    vis = float(ob.get("visibility", 1.0))
+                    if bx2 - bx1 < 1.0 or by2 - by1 < 1.0 or vis < min_visibility:
+                        stats["dropped_not_visible"] += 1
+                        continue
+                    proj = SimpleNamespace(bbox_xyxy=(bx1, by1, bx2, by2), range_m=float(ob["range_m"]),
+                                           depth_m=float(ob.get("depth_m", ob["range_m"])),
+                                           visibility=vis, h_px=by2 - by1)
+                else:
+                    proj = project_cuboid(ob["center"], ob["size_lwh"], ob.get("yaw", 0.0),
+                                          s["T_cam_from_ann"], s["K"], s.get("dist"),
+                                          (W, H), min_visibility=min_visibility)
+                    if proj is None:
+                        stats["dropped_not_visible"] += 1
+                        continue
                 if proj.h_px < min_h_px:
                     stats["dropped_too_small"] += 1
                     continue
@@ -84,7 +98,8 @@ def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
                 gt_rows.setdefault(video, []).append(
                     [f"{float(s['t']):.4f}", frame, ob.get("id", ""), cls,
                      f"{x1:.1f}", f"{y1:.1f}", f"{x2:.1f}", f"{y2:.1f}",
-                     f"{proj.range_m:.3f}", f"{proj.depth_m:.3f}", f"{proj.visibility:.3f}"])
+                     f"{proj.range_m:.3f}", f"{proj.depth_m:.3f}", f"{proj.visibility:.3f}",
+                     f"{float(ob['height_m']):.2f}" if "height_m" in ob else ""])
                 stats["objects"] += 1
             (lbl_dir / f"{stem}.txt").write_text("\n".join(lines) + ("\n" if lines else ""),
                                                  encoding="utf-8")

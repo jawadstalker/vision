@@ -45,3 +45,9 @@ Persian step-by-step guide: docs/GUIDE_FA.md
     python -m src.cli.save_frame --video data/static.mp4 --time 2.0 --out data/ref.png
     python -m src.cli.run_demo --video data/test1.mp4 --stabilize-ref data/ref.png
     python -m src.cli.tune_confidence --gt data/gt --pred outputs/preds        # VALIDATION only
+
+## TruckDrive adapter (layout verified on scene_28_1)
+    python -m src.cli.adapt_truckdrive --scene D:/TruckDrive/TruckDrive/scene_28_1 --out data/samples.jsonl
+    python -m src.cli.export_samples --samples data/samples.jsonl --class car=0 --max-range 500 --no-copy-images
+    python -m src.cli.run_samples --samples data/samples.jsonl --mode oracle --bbox-noise-px 1.0 --target-height 1.5
+    python -m src.cli.evaluate_dataset --gt data/gt --pred outputs/preds --bands 0-100,100-200,200-300,300-400,400-500

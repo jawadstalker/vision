@@ -79,3 +79,22 @@ def test_extract_frames(tmp_path):
     assert len(list((tmp_path / "labeled" / "clip" / "images").glob("*.jpg"))) == 5
     assert (tmp_path / "labeled" / "clip" / "labels").is_dir()
     assert extract_frames(path, tmp_path / "l2", every_sec=1.0, min_sharpness=1e12) == 0
+
+
+def test_cameras_of_one_scene_share_a_split():
+    from src.data.dataset import assign_splits, group_of
+    sizes = {}
+    for sc in range(6):
+        for cam in ("camA", "camB", "camC"):
+            sizes[f"scene{sc}__{cam}"] = 10
+    a = assign_splits(sizes)
+    assert group_of("scene3__camB") == "scene3"
+    for sc in range(6):
+        assert len({a[f"scene{sc}__{c}"] for c in ("camA", "camB", "camC")}) == 1
+    assert set(a.values()) == {"train", "val", "test"}
+    # adding a camera of a known scene keeps that scene's split
+    sizes["scene2__camD"] = 10
+    b = assign_splits(sizes, existing=a)
+    assert b["scene2__camD"] == a["scene2__camA"]
+    with pytest.raises(ValueError, match="Not enough"):
+        assign_splits({"s1__a": 5, "s1__b": 5, "s2__a": 5})        # only 2 scenes

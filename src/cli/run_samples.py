@@ -32,6 +32,8 @@ def main() -> None:
                     help="meters; >0 turns the ground-plane method on (needs --pitch)")
     ap.add_argument("--pitch", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--target-height", type=float, default=None,
+                    help="real height (m) of the target class; default: target.height_m from the config")
     a = ap.parse_args()
 
     cfg = load_config(a.config)
@@ -47,7 +49,7 @@ def main() -> None:
     for name in names:
         samples = videos[name]
         calib = calib_from_sample(samples[0], a.camera_height, a.pitch)
-        est = DistanceEstimator(calib, cfg["target"]["height_m"], cfg)
+        est = DistanceEstimator(calib, a.target_height or cfg["target"]["height_m"], cfg)
         if backend is not None:
             backend.reset()
         oracle = None

@@ -41,9 +41,29 @@ def scan_labeled(root: Path) -> tuple[dict[str, list[Path]], int]:
     return videos, unlabeled
 
 
+def group_of(video: str) -> str:
+    """Videos named '<scene>__<camera>' belong to one scene: all cameras of a scene are
+    recorded at the same time and place, so they must stay in the same split."""
+    return video.split("__")[0]
+
+
 def assign_splits(sizes: dict[str, int], ratios=(0.7, 0.15, 0.15),
                   existing: dict[str, str] | None = None, seed: int = 0) -> dict[str, str]:
-    """Greedy assignment of whole videos so image counts approach the ratios."""
+    """Split by video AND by scene: videos sharing a '<scene>__' prefix go to the same split."""
+    group_sizes: dict[str, int] = {}
+    for v, n in sizes.items():
+        group_sizes[group_of(v)] = group_sizes.get(group_of(v), 0) + n
+    existing_groups: dict[str, str] = {}
+    for v, sp in (existing or {}).items():
+        if v in sizes:
+            existing_groups.setdefault(group_of(v), sp)
+    by_group = _assign_groups(group_sizes, ratios, existing_groups, seed)
+    return {v: by_group[group_of(v)] for v in sizes}
+
+
+def _assign_groups(sizes: dict[str, int], ratios=(0.7, 0.15, 0.15),
+                   existing: dict[str, str] | None = None, seed: int = 0) -> dict[str, str]:
+    """Greedy assignment of whole groups so image counts approach the ratios."""
     if abs(sum(ratios) - 1.0) > 1e-6:
         raise ValueError("ratios must sum to 1")
     assign = {v: s for v, s in (existing or {}).items() if v in sizes}
@@ -73,7 +93,7 @@ def assign_splits(sizes: dict[str, int], ratios=(0.7, 0.15, 0.15),
     empty = [s for s in SPLITS if cnt[s] == 0]
     if empty:
         raise ValueError(f"Not enough videos: split(s) {empty} would be empty. "
-                         "Record at least 3 separate videos (more is better).")
+                         "Record at least 3 separate videos/scenes (more is better).")
     return assign
 
 
