@@ -114,3 +114,19 @@ def test_inspector_generic_layout(tmp_path):
     assert "other JSON files" in rep
     assert "meta" in rep and "'camera_0'" in rep
     assert "labels" in rep and "'boxes'" in rep and "2 json files" in rep
+
+
+def test_hf_scene_size_summary():
+    from types import SimpleNamespace as NS
+    from src.cli.hf_scene_size import human, summarize
+    entries = [NS(path="scene_1/camera", size=None),
+               NS(path="scene_1/camera/a.zip", size=3_000_000_000),
+               NS(path="scene_1/camera/b.zip", size=1_000_000_000),
+               NS(path="scene_1/annotations/x.zip", size=50_000_000),
+               NS(path="scene_1/readme.txt", size=1_000)]
+    s = summarize(entries, "scene_1", top=2)
+    assert s["total"] == 4_050_001_000 and s["n_files"] == 4
+    assert s["groups"]["camera"] == 4_000_000_000 and s["groups"]["annotations"] == 50_000_000
+    assert s["groups"]["(files directly here)"] == 1_000
+    assert [p for _, p in s["largest"]] == ["scene_1/camera/a.zip", "scene_1/camera/b.zip"]
+    assert human(4_050_001_000) == "4.05 GB" and human(512) == "512 B"
