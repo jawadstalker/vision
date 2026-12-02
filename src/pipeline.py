@@ -37,19 +37,22 @@ class DistancePipeline:
 
     def process_detections(self, dets, frame_idx: int, t: float,
                            frame: np.ndarray | None = None,
-                           shift: tuple[float, float] = (0.0, 0.0)) -> FrameResult:
+                           shift: tuple[float, float] = (0.0, 0.0),
+                           heights: dict[int, float] | None = None) -> FrameResult:
         """Distance for already-detected/tracked objects.
 
         frame : optional, only used for the sharpness term of the confidence index.
         shift : camera-shake shift (dx, dy) of this frame; boxes are moved back by it before
                 the distance is computed (the returned bbox stays in raw image coordinates).
+        heights : optional {track_id: real object height in m} (evaluation with known heights).
         """
         sx, sy = shift
         tracks = []
         for d in dets:
             x1, y1, x2, y2 = d.bbox
             bbox = (x1 - sx, y1 - sy, x2 - sx, y2 - sy) if (sx or sy) else d.bbox
-            out = self.estimator.update(d.track_id, t, bbox, d.conf, frame)
+            h = heights.get(d.track_id) if heights else None
+            out = self.estimator.update(d.track_id, t, bbox, d.conf, frame, h)
             tracks.append(TrackResult(d.track_id, d.bbox, d.conf, d.cls, out))
         return FrameResult(frame_idx, t, tracks)
 

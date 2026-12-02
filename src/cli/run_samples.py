@@ -32,6 +32,9 @@ def main() -> None:
                     help="meters; >0 turns the ground-plane method on (needs --pitch)")
     ap.add_argument("--pitch", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--object-heights", action="store_true",
+                    help="oracle mode: use each object's TRUE height (gt column height_m) instead of one "
+                         "assumed height (models a target of known height, like the Peugeot 206)")
     ap.add_argument("--target-height", type=float, default=None,
                     help="real height (m) of the target class; default: target.height_m from the config")
     a = ap.parse_args()
@@ -57,7 +60,8 @@ def main() -> None:
             oracle = OracleBackend(a.gt / f"{name}.csv", a.bbox_noise_px, a.drop_prob, seed=a.seed)
         n = 0
         with PredictionWriter(a.out / f"{name}.csv") as rec:
-            for fr in run_sequence(samples, est, oracle=oracle, backend=None if oracle else backend):
+            for fr in run_sequence(samples, est, oracle=oracle, backend=None if oracle else backend,
+                               object_heights=a.object_heights):
                 rec.write(fr)
                 n += 1
         print(f"{name}: {n} frames -> {a.out / (name + '.csv')}")

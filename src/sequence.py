@@ -60,9 +60,17 @@ class OracleBackend:
         with open(gt_csv, newline="", encoding="utf-8") as f:
             rows = list(csv.DictReader(f))
         ids = sorted({r["obj_id"] for r in rows})
+        hs: dict[str, list[float]] = {}
+        for r in rows:
+            try:
+                hs.setdefault(r["obj_id"], []).append(float(r["height_m"]))
+            except (KeyError, ValueError):
+                pass
         if "" in ids:
             raise ValueError("Oracle mode needs an obj_id for every ground-truth object")
         self.id_map = {o: i + 1 for i, o in enumerate(ids)}
+        # real height of every object (median over its frames), when the gt file has `height_m`
+        self.heights = {self.id_map[o]: float(np.median(v)) for o, v in hs.items() if v}
         self.by_frame: dict[int, list[tuple[int, np.ndarray]]] = {}
         for r in rows:
             box = np.array([float(r["x1"]), float(r["y1"]), float(r["x2"]), float(r["y2"])])
@@ -85,13 +93,19 @@ class _NoBackend:
 
 def run_sequence(samples: list[dict], estimator: DistanceEstimator, *,
                  oracle: OracleBackend | None = None,
-                 backend: TrackerBackend | None = None) -> Iterator[FrameResult]:
+                 backend: TrackerBackend | None = None,
+                 object_heights: bool = False) -> Iterator[FrameResult]:
+    """object_heights (oracle only): give every object its TRUE height instead of one assumed
+    height. This models the intended use case (a target whose height is known, e.g. one car model)."""
     if (oracle is None) == (backend is None):
         raise ValueError("Give exactly one of oracle or backend")
+    if object_heights and (oracle is None or not oracle.heights):
+        raise ValueError("object_heights needs oracle mode and a gt file with a height_m column")
     pipe = DistancePipeline(backend or _NoBackend(), estimator)
     for s in samples:
         idx, t = int(s["frame"]), float(s["t"])
         if oracle is not None:
-            yield pipe.process_detections(oracle.detections(idx), idx, t, None)
+            yield pipe.process_detections(oracle.detections(idx), idx, t, None,
+                                          heights=oracle.heights if object_heights else None)
         else:
             yield pipe.process_frame(read_image(s["image"]), idx, t)

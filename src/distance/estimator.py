@@ -42,8 +42,10 @@ class DistanceEstimator:
         self.sharp_ref = (self.conf_params or {}).get("sharpness_ref", 100.0)
 
     def update(self, track_id: int, t: float, bbox_xyxy, det_conf: float,
-               frame: np.ndarray | None = None) -> DistanceOutput:
-        size = geometry_size.estimate(self.calib, bbox_xyxy, det_conf, self.H,
+               frame: np.ndarray | None = None,
+               target_height_m: float | None = None) -> DistanceOutput:
+        """target_height_m: real height of THIS object (default: the configured target height)."""
+        size = geometry_size.estimate(self.calib, bbox_xyxy, det_conf, target_height_m or self.H,
                                       img_size=self.calib.image_size, **self.size_kw)
         ests = [size]
         if self.calib.height_m > 0:

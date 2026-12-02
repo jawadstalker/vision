@@ -42,7 +42,9 @@ def estimate(calib: CameraCalib, bbox_xyxy, conf: float, *,
     w_sens = 1.0 / (1.0 + (rel / rel_ref) ** 2)
     w_conf = float(np.clip(conf, 0.0, 1.0))
     cut = img_size is not None and y2 >= img_size[1] - bottom_margin_px
-    w_cut = 0.2 if cut else 1.0
+    if cut:                                   # the ground contact point is outside the image
+        return DistanceEstimate("ground", None, 0.0, {"reason": "bottom_clipped"})
+    w_cut = 1.0
 
     return DistanceEstimate(
         "ground", r0[0], float(w_sens * w_conf * w_cut),

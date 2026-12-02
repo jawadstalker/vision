@@ -34,6 +34,8 @@ def main() -> None:
         first = False
         print(f"{scene.name}: {rep['stats']}")
         print(f"  keys of the per-camera box dict: {sorted(rep['camera_box_keys'])}")
+        for k, v in rep["attributes"].items():
+            print(f"  attribute {k}: {v}")
         c = rep["check"]
         if c["n"]:
             print(f"  [check] projected 3D centers vs dataset 2D boxes: n={c['n']}, median {c['median_px']:.1f} px, "

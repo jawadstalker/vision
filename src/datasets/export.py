@@ -38,11 +38,12 @@ GT_FIELDS = ["t", "frame", "obj_id", "cls", "x1", "y1", "x2", "y2",
 def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
                     class_ids: dict[str, int], min_h_px: float = 6.0,
                     min_visibility: float = 0.5, max_range_m: float | None = None,
-                    copy_images: bool = True) -> dict:
+                    copy_images: bool = True, min_range_m: float | None = None) -> dict:
     labeled_root, gt_dir = Path(labeled_root), Path(gt_dir)
     gt_dir.mkdir(parents=True, exist_ok=True)
     stats: Counter = Counter()
     gt_rows: dict[str, list[list]] = {}
+    gt_extra: dict[str, list[dict]] = {}
 
     with open(samples_jsonl, "r", encoding="utf-8") as f:
         for line in f:
@@ -89,6 +90,9 @@ def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
                 if proj.h_px < min_h_px:
                     stats["dropped_too_small"] += 1
                     continue
+                if min_range_m is not None and proj.range_m < min_range_m:
+                    stats["dropped_too_close"] += 1
+                    continue
                 if max_range_m is not None and proj.range_m > max_range_m:
                     stats["dropped_too_far"] += 1
                     continue
@@ -100,14 +104,17 @@ def convert_samples(samples_jsonl: Path, labeled_root: Path, gt_dir: Path,
                      f"{x1:.1f}", f"{y1:.1f}", f"{x2:.1f}", f"{y2:.1f}",
                      f"{proj.range_m:.3f}", f"{proj.depth_m:.3f}", f"{proj.visibility:.3f}",
                      f"{float(ob['height_m']):.2f}" if "height_m" in ob else ""])
+                gt_extra.setdefault(video, []).append(ob.get("attrs") or {})
                 stats["objects"] += 1
             (lbl_dir / f"{stem}.txt").write_text("\n".join(lines) + ("\n" if lines else ""),
                                                  encoding="utf-8")
             stats["frames"] += 1
 
     for video, rows in gt_rows.items():
+        extra_cols = sorted({k for a in gt_extra[video] for k in a})
         with open(gt_dir / f"{video}.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(GT_FIELDS)
-            w.writerows(rows)
+            w.writerow(GT_FIELDS + extra_cols)
+            for row, attrs in zip(rows, gt_extra[video]):
+                w.writerow(row + ["" if attrs.get(c) is None else attrs[c] for c in extra_cols])
     return dict(stats)

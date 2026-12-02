@@ -30,6 +30,8 @@ import numpy as np
 
 DEFAULT_CAMERAS = ("forward_left_narrow", "forward_right_narrow", "forward_center_medium")
 DEFAULT_CLASS_MAP = {"Vehicle-Passenger": "car", "Vehicle": "car"}
+# scalar attributes of the per-camera box dict that are copied to the gt csv (for error analysis)
+BOX_ATTRS = ("occlusion", "truncation", "calculated_truncation", "score", "mapped_class")
 IMG_EXT = {".jpg", ".jpeg", ".png"}
 
 
@@ -107,6 +109,7 @@ def build_samples(scene: Path, cameras=DEFAULT_CAMERAS, class_map: dict | None =
 
     stats: Counter = Counter()
     box_keys: Counter = Counter()
+    attr_values: dict[str, list] = {}
     checks: list[tuple[float, float]] = []        # (pixel error, box diagonal)
     samples: list[dict] = []
 
@@ -144,7 +147,12 @@ def build_samples(scene: Path, cameras=DEFAULT_CAMERAS, class_map: dict | None =
                 v = cal["K"][1, 1] * p[1] / p[2] + cal["K"][1, 2]
                 checks.append((math.hypot(u - (x1 + x2) / 2, v - (y1 + y2) / 2),
                                math.hypot(x2 - x1, y2 - y1)))
-                objects.append({"id": f"T{o.get('Tracking_ID', '')}", "cls": cls,
+                attrs = {k: box[k] for k in BOX_ATTRS if k in box and isinstance(box[k], (int, float, str))}
+                attrs["class_id"] = o.get("class-id")
+                attrs["interpolated"] = o.get("interpolated")
+                for k, v in attrs.items():
+                    attr_values.setdefault(k, []).append(v)
+                objects.append({"id": f"T{o.get('Tracking_ID', '')}", "cls": cls, "attrs": attrs,
                                 "bbox_xyxy": [x1, y1, x2, y2], "range_m": float(np.linalg.norm(p)),
                                 "depth_m": float(p[2]), "height_m": float(o["h"]),
                                 "visibility": 1.0})
@@ -156,8 +164,21 @@ def build_samples(scene: Path, cameras=DEFAULT_CAMERAS, class_map: dict | None =
             stats["frames"] += 1
 
     report = {"stats": dict(stats), "camera_box_keys": dict(box_keys),
-              "check": transform_check(checks)}
+              "check": transform_check(checks), "attributes": summarize_attributes(attr_values)}
     return samples, report
+
+
+def summarize_attributes(values: dict[str, list]) -> dict:
+    """What the exported attributes look like: numeric -> min/median/max, text -> top values."""
+    out = {}
+    for k, vals in values.items():
+        nums = [v for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        if nums and len(nums) == len(vals):
+            out[k] = {"min": float(min(nums)), "median": float(np.median(nums)), "max": float(max(nums)),
+                      "unique": len(set(nums))}
+        else:
+            out[k] = {"top": Counter(map(str, vals)).most_common(6)}
+    return out
 
 
 def transform_check(checks: list[tuple[float, float]]) -> dict:

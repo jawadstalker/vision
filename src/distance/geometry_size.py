@@ -6,6 +6,9 @@ range = Z * |ray|   (converted to straight-line distance so it is comparable
 
 The weight models how much ONE pixel of bbox error changes the result:
 relative error = 1 / h_px.
+
+A box cut by the top/bottom image border has an unknown real height, so it gives NO estimate;
+a box cut at the left/right border keeps a correct height and only gets a lower weight.
 """
 from __future__ import annotations
 
@@ -35,12 +38,16 @@ def estimate(calib: CameraCalib, bbox_xyxy, conf: float, target_height_m: float,
     rel = 1.0 / h_px
     w_size = 1.0 / (1.0 + (rel / rel_ref) ** 2)
     w_conf = float(np.clip(conf, 0.0, 1.0))
-    truncated = False
+    clipped_v = clipped_h = False
     if img_size is not None:
         W, H = img_size
-        truncated = (x1 <= border_px or y1 <= border_px
-                     or x2 >= W - border_px or y2 >= H - border_px)
-    w_border = 0.3 if truncated else 1.0
+        clipped_v = y1 <= border_px or y2 >= H - border_px      # top/bottom cut: the height is wrong
+        clipped_h = x1 <= border_px or x2 >= W - border_px      # left/right cut: the height is still fine
+    if clipped_v:
+        return DistanceEstimate("size", None, 0.0, {"reason": "clipped_vertically", "h_px": float(h_px),
+                                                    "truncated": True})
+    truncated = clipped_h
+    w_border = 0.7 if clipped_h else 1.0
 
     return DistanceEstimate(
         "size", float(rng), float(w_size * w_conf * w_border),

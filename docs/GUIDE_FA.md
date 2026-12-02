@@ -22,7 +22,7 @@
 pip install -r requirements.txt
 python -m pytest -q
 ```
-باید همه تست‌ها پاس شوند (الان ۷۹ تست). اگر تستی افتاد، خروجی را بفرستید.
+باید همه تست‌ها پاس شوند (الان ۸۸ تست). اگر تستی افتاد، خروجی را بفرستید.
 
 ## ۲. مسیر A: تست سریع روی ویدئوی خودتان
 
@@ -86,6 +86,25 @@ python -m src.cli.compare_filters --gt data\gt --pred outputs\preds
 - `--target-height 1.5` ارتفاع تقریبی خودروی سواری است. ارتفاع واقعی خودروها متفاوت است، پس مقداری سوگیری از خود این فرض می‌آید (ستون `height_m` در فایل‌های `data\gt` ارتفاع واقعی هر شیء را دارد).
 - حالت `oracle` از جعبه‌های واقعی دیتاست استفاده می‌کند و فقط **بخش فاصله‌یابی** را می‌سنجد. `--drop-prob 0.3` از دست رفتن ۳۰٪ تشخیص‌ها را شبیه‌سازی می‌کند.
 - حالت `--mode yolo --weights ...` همین کار را با تشخیص‌دهنده واقعی می‌کند (برای آن تصاویر لازم‌اند: `--no-copy-images` را برندارید و دستور `export_samples` بدون آن اجرا شود).
+
+**۷. تشخیص منشأ خطا** (وقتی خطاها بزرگ یا عجیب‌اند):
+```powershell
+python -m src.cli.adapt_truckdrive --scene D:\TruckDrive\TruckDrive\scene_28_1 --out data\samples.jsonl
+python -m src.cli.export_samples --samples data\samples.jsonl --class car=0 --max-range 500 --no-copy-images
+python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-noise-px 1.0 --target-height 1.5
+python -m src.cli.diagnose_errors --gt data\gt --pred outputs\preds --samples data\samples.jsonl --assumed-height 1.5
+```
+گزارش خطا را به تفکیک این‌ها می‌دهد: فاصله، سرعت نزدیک‌شدن شیء، `truncation` و `occlusion` (بریده‌شدن و پوشیدگی)، درصد فریم‌هایی که فیلتر اندازه‌گیری را رد کرده (`held%`)، و بدترین ده شیء. جدول «ارتفاع واقعی در برابر ارتفاع فرضی» هم خطای ناشی از گشادبودن جعبه ۲دی را از خطای ناشی از فرض یک ارتفاع برای همه خودروها جدا می‌کند. دو دستور اول را حتماً دوباره اجرا کنید، چون ستون‌های `truncation` و `occlusion` در نسخه قبلی نبودند.
+
+**۸. ارزیابی در بازه پروژه و با ارتفاع معلوم هدف** (نزدیک‌ترین حالت به کاربرد واقعی: یک مدل خودرو با ارتفاع مشخص):
+```powershell
+python -m src.cli.export_samples --samples data\samples.jsonl --class car=0 --min-range 50 --max-range 500 --no-copy-images
+python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-noise-px 1.0 --object-heights
+python -m src.cli.evaluate_dataset --gt data\gt --pred outputs\preds --bands 50-100,100-200,200-300,300-400,400-500
+```
+- `--min-range 50` اشیای نزدیک‌تر از ۵۰ متر را حذف می‌کند (بازه سند ۵۰ تا ۵۰۰ است). در دیتاست رانندگی، اشیای خیلی نزدیک کنار کامیون هستند و جعبه‌شان اغلب از پایین تصویر بریده است.
+- `--object-heights` به هر شیء ارتفاع **واقعی** خودش را می‌دهد (به‌جای یک ارتفاع فرضی برای همه). اگر هدف یک مدل خودروی مشخص با ارتفاع معلوم باشد (مثل پژو ۲۰۶، ۱٫۴۳ متر)، همین حالت مناسب‌تر است. بدون آن، اختلاف ارتفاع واقعی خودروها با عدد فرضی (مثلاً SUV‌ها حدود ۱٫۷ متر) خطای سیستماتیک می‌سازد.
+- جعبه‌ای که از **بالا یا پایین تصویر** بریده شده باشد دیگر فاصله نمی‌دهد (ارتفاعش نامعتبر است). جعبه‌ای که از چپ یا راست بریده شده وزن کمتر می‌گیرد.
 
 **خواندن گزارش `evaluate_dataset`:**
 - `recall`: چند درصد ماشین‌های واقعی پیدا شدند (در بردهای دور معمولاً افت می‌کند).

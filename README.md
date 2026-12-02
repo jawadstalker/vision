@@ -51,3 +51,10 @@ Persian step-by-step guide: docs/GUIDE_FA.md
     python -m src.cli.export_samples --samples data/samples.jsonl --class car=0 --max-range 500 --no-copy-images
     python -m src.cli.run_samples --samples data/samples.jsonl --mode oracle --bbox-noise-px 1.0 --target-height 1.5
     python -m src.cli.evaluate_dataset --gt data/gt --pred outputs/preds --bands 0-100,100-200,200-300,300-400,400-500
+
+## Error analysis on dataset evaluations
+    python -m src.cli.diagnose_errors --gt data/gt --pred outputs/preds --samples data/samples.jsonl --assumed-height 1.5
+
+## Known-height evaluation on a dataset (models a target of known height)
+    python -m src.cli.export_samples --samples data/samples.jsonl --class car=0 --min-range 50 --max-range 500 --no-copy-images
+    python -m src.cli.run_samples --samples data/samples.jsonl --mode oracle --bbox-noise-px 1.0 --object-heights
