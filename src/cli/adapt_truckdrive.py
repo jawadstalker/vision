@@ -26,10 +26,15 @@ def main() -> None:
 
     class_map = dict(kv.split("=") for kv in a.class_map.split(",") if kv)
     cameras = [c.strip() for c in a.cameras.split(",") if c.strip()]
-    first = True
+    first, failed = True, []
     for scene in a.scene:
-        samples, rep = build_samples(scene, cameras, class_map, a.min_height, a.max_height,
-                                     a.allow_distorted)
+        try:
+            samples, rep = build_samples(scene, cameras, class_map, a.min_height, a.max_height,
+                                         a.allow_distorted)
+        except (FileNotFoundError, ValueError, KeyError) as e:
+            failed.append(scene)
+            print(f"[SKIPPED] {scene.name}: {e}")
+            continue
         write_samples(samples, a.out, append=not first)
         first = False
         print(f"{scene.name}: {rep['stats']}")
@@ -43,6 +48,11 @@ def main() -> None:
                   f"{'OK' if c['ok'] else 'FAILED: the frame convention is probably wrong, do not trust the ranges'}")
         else:
             print("  [check] no objects to check (class map / height filter removed everything?)")
+    if failed:
+        print(f"\nWARNING: {len(failed)} of {len(a.scene)} scene(s) were skipped ({', '.join(f.name for f in failed)}). "
+              "Everything you run next only contains the scenes that worked. Fix them and run this command again.")
+    if first:
+        raise SystemExit("No scene could be processed; nothing was written.")
     print(f"samples -> {a.out}")
 
 

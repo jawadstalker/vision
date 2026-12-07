@@ -5,7 +5,7 @@ on real data and what was not, the results so far, the conventions used with the
 Read sections 1-3 first, then 9-10.
 
 - Persian operational guide for the end user (commands, troubleshooting): `docs/GUIDE_FA.md`
-- Tests: `python -m pytest -q` (90 tests, about 15-40 s). All of them run without a GPU, without
+- Tests: `python -m pytest -q` (98 tests, about 15-50 s). All of them run without a GPU, without
   Ultralytics weights and without network access.
 
 ---------------------------------------------------------------------------------------------------
@@ -156,16 +156,16 @@ src/pipeline.py            DistancePipeline (video + image-sequence processing),
 src/sequence.py            samples.jsonl loader, OracleBackend (ground-truth detections), run_sequence
 src/data/                  frames (sampling), dataset (split by video AND scene), groundtruth, marking
 src/datasets/              cuboid, export (samples -> YOLO labels + gt csv), truckdrive, truckdrive_scan,
-                           inspect_scene, inspect_details
+                           downloader (resumable HTTP Range download), inspect_scene, inspect_details
 src/evaluation/            metrics, evaluate (single target), match_eval (IoU matching, per band),
                            diagnose, filter_compare, tune_confidence, benchmark, perturb, robustness, records
 src/visualization/draw.py  overlay for the demo video
 src/cli/                   every command (python -m src.cli.<name>), see section 7
-tests/                     14 test modules, 90 tests
+tests/                     16 test modules, 98 tests
 ```
 
 `src/cli/` commands: `approx` lives in `src/calibration/approx.py`; the rest are in `src/cli/`:
-adapt_truckdrive, benchmark, compare_filters, diagnose_errors, evaluate, evaluate_dataset, export_samples,
+adapt_truckdrive, benchmark, compare_filters, diagnose_errors, download_scene, evaluate, evaluate_dataset, export_samples,
 extract_frames, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt, mark_markers,
 robustness, run_demo, run_samples, save_frame, scan_truckdrive, train, tune_confidence.
 A test (`tests/test_stage7.py::test_every_cli_module_runs_as_main`) runs `python -m <module> --help` for every
@@ -234,6 +234,7 @@ pip install -U huggingface_hub ; hf auth login
 python -m src.cli.hf_scene_size --path TruckDrive --shallow --match scene_28
 python -m src.cli.hf_scene_size --path TruckDrive/scene_28_1               # sizes, no download
 python -m src.cli.scan_truckdrive --limit 60 --seed 0                       # ~4.5 MB per scene
+python -m src.cli.download_scene --scene scene_a --scene scene_b --output-dir D:\TruckDrive   # resumable; or the official script:
 python download_truckdrive.py --repo-id Torc-Robotics/TruckDrive --output-dir D:\TruckDrive --scene-ids "scene_a scene_b" --camera --calibration --annotations --poses --unzip --remove-zips-after-unzip
 python -m src.cli.inspect_details --scene D:\TruckDrive\TruckDrive\scene_28_1
 python -m src.cli.adapt_truckdrive --scene D:\TruckDrive\TruckDrive\scene_28_1 --out data\samples.jsonl
@@ -255,7 +256,10 @@ python -m src.cli.run_samples --samples data\samples.jsonl --mode yolo --weights
 - Repo `Torc-Robotics/TruckDrive` (gated, license accepted on the web page), folder `TruckDrive/<scene>/` with
   `camera.zip, annotations.zip, calibrations.zip, poses.zip, lidar.zip, radar.zip, accumulated_gt_depth.zip`.
   scene_28_1 = 10.2 GB total, camera 3.63 GB, lidar 4.23 GB, depth 2.19 GB, annotations 4.45 MB. The repo has
-  3829 scenes; sizes scale with the number of frames (scenes have 10-200 annotated frames).
+  3829 scenes. Measured sizes (GB): camera.zip scene_28_1 3.63, scene_3_66 3.57, scene_12_38 2.74, scene_21_23 2.03;
+  lidar.zip 3.1-6.0 (never needed); annotations.zip 3-11 MB. camera.zip size does **not** depend on the number of
+  annotated frames (scene_3_66 has only 55 annotation files but a 3.57 GB camera archive). Download speed seen
+  on the user's connection: about 1 MB/s (3.63 GB took 1 h 22 min).
 - The copy of `download_truckdrive.py` hosted on Hugging Face sends the repo id with a trailing `/` and fails;
   pass `--repo-id Torc-Robotics/TruckDrive` (or use the GitHub version). `--scene-ids` is ONE string with
   space-separated names. After `--unzip` a scene lives in `<out>\TruckDrive\<scene>\{camera,annotations,calibrations,poses}`.
@@ -334,12 +338,24 @@ sanity checks of the geometry, **not** an acceptance test against the proposal.
   proposal mentions a client ("karfarma") and a field pilot: before using TruckDrive-derived weights in a
   commercial setting, get written approval (licensing@torc.ai). This is not legal advice.
 
+- **Interrupted large downloads restart from zero** with recent `huggingface_hub` (Xet transfer path; a 2026 change
+  also makes every download write into a process-unique temp file). The user's laptop powered off during a
+  1+ hour download and the official script started over. `src.cli.download_scene` resumes with HTTP Range requests from
+  `<archive>.zip.part` and extracts exactly like the official script. It is unit-tested against a local Range-capable
+  server; it has **not** been run against the real (gated) Hugging Face endpoint: if its log says "server ignored the
+  Range header", resuming is not supported there and the fallback is `HF_HUB_DISABLE_XET=1` with the official script
+  (reports about it conflict).
+
 ### Bugs found by running on real data (all fixed; useful to know the failure modes)
 - `src.calibration.approx` had no `__main__` guard (silent no-op) -> regression test over all CLI modules.
 - The Hugging Face copy of the downloader used a repo id with a trailing slash.
 - Cameras of one scene leaked across Train/Val/Test -> split now groups by the `<scene>__` prefix.
 - Boxes cut at the image bottom produced huge range errors -> vertical clipping now yields no estimate.
 - The Kalman filter held a wrong first measurement for several frames (still open, see above).
+- `adapt_truckdrive` crashed on a scene whose download was not finished; the following commands (pasted together) then
+  silently re-used the old `samples.jsonl`, so the printed numbers were the previous run's. Now the adapter skips
+  such scenes with a `[SKIPPED]` line and a final `WARNING`, finds the files wherever the unzip put them, and
+  explains what is missing. Always check the adapter output before reading the evaluation.
 
 ---------------------------------------------------------------------------------------------------
 

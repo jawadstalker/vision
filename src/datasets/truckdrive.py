@@ -96,16 +96,46 @@ def _index_ts(path: Path) -> tuple[str, int]:
     return idx, int(ts) if ts.isdigit() else 0
 
 
+def locate_scene_files(scene: Path) -> dict:
+    """Find the calibration folder and the annotation folder wherever the unzip put them, and fail
+    with an explanation (not a bare FileNotFoundError) when the download is incomplete."""
+    scene = Path(scene)
+    if not scene.is_dir():
+        raise FileNotFoundError(f"Scene folder not found: {scene}. Check the path and that the download "
+                                "finished (see `dir` of the --output-dir).")
+    tf = next(scene.rglob("calib_tf_tree_full.json"), None)
+    ann = next((d for d in sorted(scene.rglob("bounding_boxes")) if d.is_dir()), None)
+    missing = []
+    if tf is None:
+        missing.append("calibrations/calib_tf_tree_full.json")
+    if ann is None:
+        missing.append("annotations/bounding_boxes")
+    if missing:
+        present = sorted(p.name for p in scene.iterdir())
+        raise FileNotFoundError(
+            f"{scene}: missing {missing}. The scene folder contains {present}. Was the download "
+            "finished and unzipped (camera, calibrations and annotations are needed)?")
+    return {"calib_dir": tf.parent, "ann_dir": ann}
+
+
+def _camera_images_dir(scene: Path, cam: str) -> Path:
+    for d in sorted(scene.rglob("images")):
+        if d.is_dir() and d.parent.name == cam:
+            return d
+    raise FileNotFoundError(f"{scene}: no images folder for camera '{cam}' (camera.zip not extracted?)")
+
+
 def build_samples(scene: Path, cameras=DEFAULT_CAMERAS, class_map: dict | None = None,
                   min_height: float = 1.1, max_height: float = 2.2,
                   allow_distorted: bool = False) -> tuple[list[dict], dict]:
     """Returns (samples for samples.jsonl, report with counters and the transform self-check)."""
     scene = Path(scene)
     class_map = DEFAULT_CLASS_MAP if class_map is None else class_map
-    edges = load_tf(scene / "calibrations")
-    ann_files = sorted((scene / "annotations" / "bounding_boxes").glob("*.json"))
+    where = locate_scene_files(scene)
+    edges = load_tf(where["calib_dir"])
+    ann_files = sorted(where["ann_dir"].glob("*.json"))
     if not ann_files:
-        raise FileNotFoundError(f"No annotation files in {scene / 'annotations' / 'bounding_boxes'}")
+        raise FileNotFoundError(f"No annotation files in {where['ann_dir']}")
 
     stats: Counter = Counter()
     box_keys: Counter = Counter()
@@ -114,14 +144,14 @@ def build_samples(scene: Path, cameras=DEFAULT_CAMERAS, class_map: dict | None =
     samples: list[dict] = []
 
     for cam in cameras:
-        cal = load_camera_calib(scene / "calibrations", cam)
+        cal = load_camera_calib(where["calib_dir"], cam)
         if cal["model"] != "plumb_bob" and not allow_distorted:
             raise ValueError(f"Camera {cam} uses the '{cal['model']}' model; only plumb_bob is "
                              "supported (use --allow-distorted to ignore the distortion)")
         T = t_cam_from_velodyne(edges, cam)
         W, H = cal["size"]
-        images = {_index_ts(p)[0]: p for p in
-                  (scene / "camera" / "leopard" / cam / "images").iterdir() if p.suffix.lower() in IMG_EXT}
+        images = {_index_ts(p)[0]: p for p in _camera_images_dir(scene, cam).iterdir()
+                  if p.suffix.lower() in IMG_EXT}
         for ann in ann_files:
             idx, ts = _index_ts(ann)
             if idx not in images:
