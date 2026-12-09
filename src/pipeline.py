@@ -129,7 +129,8 @@ def build_pipeline(cfg: dict, weights: str | None = None, stabilize: bool | None
         det = cfg["detection"]
         backend = UltralyticsByteTrack(
             weights or det["weights"], imgsz=det["imgsz"], conf=det["conf"], iou=det["iou"],
-            classes=det.get("classes"), device=det.get("device"), tracker=det["tracker"])
+            classes=det.get("classes"), device=det.get("device"), tracker=det["tracker"],
+            roi=det.get("roi"))
     estimator = DistanceEstimator(calib, cfg["target"]["height_m"], cfg)
     if stabilize_ref is not None:
         stabilize = True

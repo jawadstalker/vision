@@ -2,8 +2,9 @@
 
 oracle mode (distance module only, uses ground-truth boxes):
     python -m src.cli.run_samples --samples data/samples.jsonl --mode oracle --bbox-noise-px 1.0
-real detector (YOLO + ByteTrack):
+real detector (YOLO + ByteTrack), optionally only on a horizon band at a larger size:
     python -m src.cli.run_samples --samples data/samples.jsonl --mode yolo --weights best.pt
+    python -m src.cli.run_samples --samples data/samples.jsonl --mode yolo --roi 0,0.35,1,0.65 --imgsz 2560
 Predictions: outputs/preds/<video>.csv  (evaluate with src.cli.evaluate_dataset)
 """
 from __future__ import annotations
@@ -37,6 +38,14 @@ def main() -> None:
                          "assumed height (models a target of known height, like the Peugeot 206)")
     ap.add_argument("--target-height", type=float, default=None,
                     help="real height (m) of the target class; default: target.height_m from the config")
+    ap.add_argument("--roi", default=None,
+                    help="yolo mode: horizon band x0,y0,x1,y1 as fractions of the frame (see suggest_roi)")
+    ap.add_argument("--imgsz", type=int, default=None, help="yolo mode: override detection.imgsz")
+    ap.add_argument("--conf", type=float, default=None, help="yolo mode: override detection.conf")
+    ap.add_argument("--device", default=None, help="yolo mode: cpu, 0, ... (default: config)")
+    ap.add_argument("--classes", default=None, help="yolo mode: COCO class ids, e.g. 2,7 (default: config)")
+    ap.add_argument("--max-samples", type=int, default=None,
+                    help="only the first N samples of each video (quick CPU runs)")
     a = ap.parse_args()
 
     cfg = load_config(a.config)
@@ -46,11 +55,14 @@ def main() -> None:
     if a.mode == "yolo":
         from ..detection.tracker import UltralyticsByteTrack
         d = cfg["detection"]
-        backend = UltralyticsByteTrack(a.weights or d["weights"], d["imgsz"], d["conf"], d["iou"],
-                                       d.get("classes"), d.get("device"), d["tracker"])
+        roi = [float(v) for v in a.roi.split(",")] if a.roi else d.get("roi")
+        classes = [int(v) for v in a.classes.split(",")] if a.classes else d.get("classes")
+        backend = UltralyticsByteTrack(a.weights or d["weights"], a.imgsz or d["imgsz"],
+                                       a.conf if a.conf is not None else d["conf"], d["iou"],
+                                       classes, a.device or d.get("device"), d["tracker"], roi=roi)
 
     for name in names:
-        samples = videos[name]
+        samples = videos[name][:a.max_samples] if a.max_samples else videos[name]
         calib = calib_from_sample(samples[0], a.camera_height, a.pitch)
         est = DistanceEstimator(calib, a.target_height or cfg["target"]["height_m"], cfg)
         if backend is not None:

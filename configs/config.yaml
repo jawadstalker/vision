@@ -15,11 +15,14 @@ detection:
   classes: [2]            # COCO: 2 = car (target height_m below is for cars only)
   device: null            # null = auto, or "cpu", "0"
   tracker: bytetrack.yaml
+  roi: null               # horizon band [x0, y0, x1, y1] as fractions of the frame, e.g. [0, 0.35, 1, 0.65]; the
+                          # detector only sees it (use a larger imgsz with it). Find it with src.cli.suggest_roi
 
 distance:
   size_method:
     min_px: 8            # below this bbox height -> estimate rejected
     rel_ref: 0.05        # 1px error causing 5% distance error -> weight 0.5
+    box_scale: 1.0       # box height / object height (looseness); fit with src.cli.fit_box_scale on Validation
   ground_method:
     rel_ref: 0.03
   fusion:

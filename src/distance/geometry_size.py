@@ -20,7 +20,16 @@ from .types import DistanceEstimate
 
 def estimate(calib: CameraCalib, bbox_xyxy, conf: float, target_height_m: float, *,
              img_size: tuple[int, int] | None = None, min_px: float = 8.0,
-             rel_ref: float = 0.05, border_px: int = 2) -> DistanceEstimate:
+             rel_ref: float = 0.05, border_px: int = 2,
+             box_scale: float = 1.0) -> DistanceEstimate:
+    """box_scale = (box height in pixels) / (object height in pixels).
+
+    Detector and dataset boxes are usually a little taller than the object (looseness), which makes
+    the distance too short. The effective height is h_px / box_scale; fit the value with
+    `python -m src.cli.fit_box_scale` on Validation data. 1.0 = boxes are exact.
+    """
+    if box_scale <= 0:
+        raise ValueError(f"box_scale must be > 0, got {box_scale}")
     x1, y1, x2, y2 = map(float, bbox_xyxy)
     xc = 0.5 * (x1 + x2)
     (u_t, v_t), (u_b, v_b) = calib.undistort_points([[xc, y1], [xc, y2]])
@@ -29,7 +38,7 @@ def estimate(calib: CameraCalib, bbox_xyxy, conf: float, target_height_m: float,
     if h_px < min_px:
         return DistanceEstimate("size", None, 0.0, {"reason": "too_small", "h_px": float(h_px)})
 
-    z = calib.fy * target_height_m / h_px
+    z = calib.fy * target_height_m * box_scale / h_px      # = fy * H / (h_px / box_scale)
     uc, vc = 0.5 * (u_t + u_b), 0.5 * (v_t + v_b)
     ray_norm = float(np.sqrt(((uc - calib.cx) / calib.fx) ** 2
                              + ((vc - calib.cy) / calib.fy) ** 2 + 1.0))
@@ -52,5 +61,5 @@ def estimate(calib: CameraCalib, bbox_xyxy, conf: float, target_height_m: float,
     return DistanceEstimate(
         "size", float(rng), float(w_size * w_conf * w_border),
         {"h_px": float(h_px), "depth_m": float(z), "rel_err_per_px": float(rel),
-         "truncated": bool(truncated)},
+         "truncated": bool(truncated), "box_scale": float(box_scale)},
     )

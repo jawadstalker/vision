@@ -11,7 +11,7 @@ repository should be able to continue the project from here. Read sections 0-3 f
 1. Set up and verify (the tests need no GPU, no weights and no network):
    ```
    pip install -r requirements.txt
-   python -m pytest -q            # expect: 102 passed (about 20-60 s)
+   python -m pytest -q            # expect: about 111 passed (20-60 s; the count can differ by 1-2 between machines)
    python -m src.cli.<name> --help   # every command is a module in src/cli/
    ```
 2. Read: section 1 (goal), 2 (what is really verified), 3 (how this user works), 8 (results), 10 (roadmap).
@@ -157,7 +157,7 @@ data/, outputs/            (git-ignored) videos, frames, labeled/, gt/, yolo/, s
 docs/GUIDE_FA.md           Persian step-by-step guide for the user (commands + troubleshooting)
 AGENTS.md                  short rules for coding agents (points back to this file)
 src/calibration/           camera_model, intrinsic, extrinsic, approx
-src/detection/tracker.py   UltralyticsByteTrack, parse_ultralytics_result, TrackerBackend protocol
+src/detection/tracker.py   UltralyticsByteTrack (optional horizon band `roi`), parse_ultralytics_result, TrackerBackend protocol
 src/distance/              geometry_size, ground_plane, estimator, types
 src/fusion/ src/filtering/ src/confidence/ src/stabilization/
 src/pipeline.py            DistancePipeline (video + image sequences), build_pipeline
@@ -166,15 +166,15 @@ src/data/                  frames (sampling), dataset (split by video AND scene)
 src/datasets/              cuboid, export (samples -> YOLO labels + gt csv), truckdrive, truckdrive_scan,
                            downloader (resumable HTTP Range download), inspect_scene, inspect_details
 src/evaluation/            metrics, evaluate (single target), match_eval (IoU matching, per band), diagnose,
-                           filter_compare, tune_confidence, benchmark, perturb, robustness, records
+                           filter_compare, tune_confidence, box_scale (box-looseness fit), benchmark, perturb, robustness, records
 src/visualization/draw.py  overlay for the demo video
 src/cli/                   every command (python -m src.cli.<name>)
-tests/                     17 test modules, 102 tests
+tests/                     19 test modules, about 111 tests
 ```
 
 Commands in `src/cli/`: adapt_truckdrive, benchmark, compare_filters, diagnose_errors, download_scene, evaluate,
-evaluate_dataset, export_samples, extract_frames, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
-mark_markers, robustness, run_demo, run_samples, save_frame, scan_truckdrive, train, tune_confidence
+evaluate_dataset, export_samples, extract_frames, fit_box_scale, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
+mark_markers, robustness, run_demo, run_samples, save_frame, scan_truckdrive, suggest_roi, train, tune_confidence
 (`approx` lives in `src/calibration/approx.py`). `tests/test_stage7.py::test_every_cli_module_runs_as_main` runs
 `--help` for every module with a `main()` (a missing `__main__` guard once shipped silently).
 
@@ -247,6 +247,9 @@ python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-
 python -m src.cli.evaluate_dataset --gt data\gt --pred outputs\preds --bands 50-100,100-200,200-300,300-400,400-500
 python -m src.cli.diagnose_errors --gt data\gt --pred outputs\preds --samples data\samples.jsonl
 python -m src.cli.run_samples --samples data\samples.jsonl --mode yolo --weights yolov8n.pt --target-height 1.7 --out outputs\preds_yolo
+python -m src.cli.fit_box_scale --gt data\gt --pred outputs\preds --min-range 50 --max-range 500   # box looseness; Validation scenes only
+python -m src.cli.suggest_roi --samples data\samples.jsonl --gt data\gt                              # horizon band for the detector
+python -m src.cli.run_samples --samples data\samples.jsonl --mode yolo --roi 0,0.35,1,0.65 --imgsz 2560 --device cpu --max-samples 40 --target-height 1.7 --out outputs\preds_yolo
 ```
 `run_samples --mode oracle` uses the dataset's ground-truth boxes (distance module in isolation); `--object-heights` gives each
 object its TRUE height (models a target of known height); `--mode yolo` runs the real detector on the images referenced
@@ -295,6 +298,11 @@ Run B, scene_28_1 + scene_12_38 (6 videos, **2248 object-frames**, which are not
 | 400-500 | 0 | - | - |
 | all | 2248 | **12.55 %** (median 10.55 %, p90 25 %) | -7.8 % (raw fused 13.6 %, bias -10.2 %) |
 
+Run C = run B re-run after patch 21 (same scenes, same options; raw fused unchanged at 13.59 %): filtered MAPE **12.44 %** (median 10.47 %, p90 24.7 %),
+bias -8.59 %; bands 50-100 8.6 % / 100-200 13.2 % / 200-300 12.4 % / 300-400 12.2 %. Spearman(confidence, -error) still +0.05. The earlier worst
+cases (a track held at 230 m for 4-5 samples) came from predictions made BEFORE patch 21 was applied on the user's machine; always regenerate
+`outputs\preds` after a patch. The remaining error is mostly the systematic low bias (box looseness), not the filter.
+
 Observations from `diagnose_errors` on run B:
 - Every band is biased low by 6-9 %. With the TRUE heights the size-method depth is still only 0.89-0.91 of the true depth, i.e. the
   dataset's 2D boxes are about 10 % taller than the 3D box height (4 % in scene_28_1 alone). This is mostly an annotation-style effect;
@@ -321,7 +329,7 @@ Observations from `diagnose_errors` on run B:
 - `UltralyticsByteTrack` never ran with real weights in the sandbox. If it fails on the user's ultralytics 8.4.x, check
   `model.track(..., persist=True, tracker="bytetrack.yaml")` and `parse_ultralytics_result`; `reset()` re-creates the model.
 - Detection at range: `imgsz: 1280` shrinks a 3848 px frame 3x; a 21 px car (500 m, narrow lens) becomes about 7 px. Horizon
-  cropping/tiling is **not implemented** (task T5).
+  cropping is implemented as `detection.roi` / `--roi` (patch 23, tested with a fake model only; tiling is not implemented).
 - The size method needs the real height. For the Peugeot 206 use 1.432 m (measure the actual car). Public data have mixed cars
   (median about 1.7 m).
 - All cameras of one TruckDrive scene are one group for the split, but separate "videos" for tuning/CV: beware of leakage; do CV
@@ -373,17 +381,22 @@ splits by video/scene; train on Colab/Kaggle (the user's 2 GB GPU is too small f
 Done when: per-band errors for the Peugeot 206, FPS/latency, robustness table and the proposal's confidence-correlation
 check are written up (technical report).
 
-**T5 - Real detector on TruckDrive, with horizon cropping. READY.** Implement a crop/tiling option in
-`UltralyticsByteTrack` (e.g. `detection.roi` = full-resolution band around the horizon, boxes mapped back), then
-`run_samples --mode yolo` on scene_28_1 / scene_12_38 (/ scene_3_66, scene_21_23 when downloaded); evaluate with
-`evaluate_dataset`/`diagnose_errors` using `--target-height 1.7`. Report recall and precision per band and the distance error with
-real boxes. The user's GPU has 2 GB: use CPU or a cloud GPU. Done when a per-band table with real detections exists.
+**T5 - Real detector on TruckDrive, with horizon cropping. IN PROGRESS (code in patch 23, never run with real weights).**
+`detection.roi` (fractions of the frame) makes the detector see only the horizon band; `suggest_roi` proposes it from the gt boxes (Validation
+scenes); `run_samples --mode yolo` takes `--roi --imgsz --conf --device --classes --max-samples`. A band at imgsz 2560 gives far cars 2x the pixels for
+about the cost of the whole frame at 1280. Boxes cut by the band's top/bottom edge are dropped (watch recall; widen the margin if it drops). Next:
+run it on scene_28_1 / scene_12_38 (and the newly downloaded scenes), then `evaluate_dataset` (recall per band) and `diagnose_errors`
+with `--target-height 1.7`, then `fit_box_scale` on the YOLO predictions (YOLO boxes need their own factor). The user's GPU has 2 GB: use CPU
+(`--device cpu`, `--max-samples`) or a cloud GPU. Done when a per-band table with real detections exists.
 
-**T6 - Box-looseness calibration. READY.** Add `size_method.box_scale` (effective height = h_px / box_scale) and a command that
-fits it as the median of `fy*H/h_px / depth` on Validation data (the TruckDrive oracle boxes need about 1.10; YOLO boxes
-will differ). Done when the bias per band is within a few % on held-out scenes and the fit is part of the workflow of T4.
+**T6 - Box-looseness calibration. IN PROGRESS (code in patch 22, effect not measured yet).** `size_method.box_scale` (effective height =
+h_px / box_scale, default 1.0) and `src.cli.fit_box_scale` (median of gt/raw per scene + leave-one-scene-out check) exist. Next: run it on
+the TruckDrive predictions (the oracle boxes should need about 1.10), put the value in the config, re-run `run_samples` +
+`evaluate_dataset`, and compare with run C (section 8). With only 2 scenes the held-out check is weak: add scenes (T9). YOLO boxes will
+need their own factor (fit it on Validation data of the real detector, T5/T4). Done when the bias per band is within a few % on held-out scenes.
 
-**T7 - Temporal filter robustness. READY.** (a) Measure patch 21 on the two scenes (before: 12.55 %). (b) Check the time
+**T7 - Temporal filter robustness. READY.** (a) DONE: patch 21 measured on the two scenes, 12.55 % -> 12.44 % (run C, section 8);
+the lock-in cases are fixed but the average barely moved. (b) Check the time
 spacing between samples per scene (printed by `diagnose_errors`); make restart/age rules depend on time, not only on counts;
 (c) look at the slow-relative-speed case (traffic ahead), the worst group; (d) choose the filter with `compare_filters` across
 several scenes. Done when the worst-case list no longer shows locked-in tracks and the choice is documented.
