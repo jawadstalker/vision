@@ -77,7 +77,7 @@ def load_records(gt_dir: Path, pred_dir: Path, videos: list[str] | None = None, 
             pairs = dict(match_boxes([box(gt_rows[i]) for i in gis], [box(p) for p in prs], iou_thr))
             for k, gi in enumerate(gis):
                 g = gt_rows[gi]
-                rec = {"video": v, "frame": frame, "obj_id": g["obj_id"], "gt": float(g["range_m"]),
+                rec = {"video": v, "scene": v.split("__")[0], "camera": v.split("__")[-1], "frame": frame, "t": float(g["t"]), "obj_id": g["obj_id"], "gt": float(g["range_m"]),
                        "depth": float(g["depth_m"]), "h_px": float(g["y2"]) - float(g["y1"]),
                        "height_m": _num(g.get("height_m", "")) if g.get("height_m", "") != "" else NAN,
                        "speed": speed[gi], "matched": k in pairs, "pred": NAN, "raw": NAN,
@@ -124,7 +124,9 @@ def by_bins(recs: list[dict], key: str, edges: list[tuple[float, float]]) -> lis
 
 
 def by_attribute(recs: list[dict], key: str, max_categories: int = 8) -> list[tuple[str, dict]]:
-    """Groups by the values of a gt column; columns that do not exist in the data give []."""
+    """Groups by the values of a gt column. Text or few distinct values -> one group per value; a numeric
+    column dominated by one value (e.g. score == 1) -> '== value' / 'other'; otherwise quartiles
+    (non-overlapping). Columns that do not exist in the data give []."""
     def val(r):
         v = r.get(key)
         return None if v is None or (isinstance(v, float) and math.isnan(v)) else v
@@ -133,12 +135,20 @@ def by_attribute(recs: list[dict], key: str, max_categories: int = 8) -> list[tu
     if not vals:
         return []
     uniq = sorted({str(v) for v in vals})
-    if not all(isinstance(v, float) for v in vals) or len(uniq) <= max_categories:
+    numeric = all(isinstance(v, float) for v in vals)
+    if not numeric or len(uniq) <= max_categories:
         return [(u, _stats([r for r in recs if val(r) is not None and str(val(r)) == u])) for u in uniq]
-    q = np.quantile(np.array(vals, dtype=float), [0, .25, .5, .75, 1.0])
+    arr = np.array(vals, dtype=float)
+    mode = float(np.bincount(np.unique(arr, return_inverse=True)[1]).argmax())
+    mode_val = float(np.unique(arr)[int(mode)])
+    if np.mean(arr == mode_val) >= 0.5:
+        return [(f"== {mode_val:.3g}", _stats([r for r in recs if val(r) == mode_val])),
+                ("other", _stats([r for r in recs if val(r) is not None and val(r) != mode_val]))]
+    edges = np.unique(np.quantile(arr, [0, .25, .5, .75, 1.0]))
     out = []
-    for lo, hi in zip(q[:-1], q[1:]):
-        sel = [r for r in recs if isinstance(val(r), float) and lo <= val(r) <= hi]
+    for i, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+        last = i == len(edges) - 2
+        sel = [r for r in recs if isinstance(val(r), float) and lo <= val(r) and (val(r) <= hi if last else val(r) < hi)]
         out.append((f"{lo:.2g}..{hi:.2g}", _stats(sel)))
     return out
 

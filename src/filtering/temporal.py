@@ -52,13 +52,19 @@ class KalmanDistanceFilter:
     * Measurement noise grows as the measurement weight drops: R = (sigma_rel*z)^2 / w.
     * Innovation gating rejects outliers; after `max_rejects` consecutive rejections
       the filter re-initializes (the target really did jump / track was swapped).
+    * Lock-in protection: if the last `consistent_rejects` REJECTED measurements agree with each other
+      (spread below `consistency_tol` of their mean) while disagreeing with the state, the state itself
+      was probably wrong (e.g. a bad first measurement), so the filter restarts on them immediately.
     """
 
     def __init__(self, accel_sigma: float = 3.0, sigma_rel: float = 0.05, gate: float = 3.5,
-                 max_rejects: int = 5, w_min: float = 0.05, v0_sigma: float = 10.0):
+                 max_rejects: int = 5, w_min: float = 0.05, v0_sigma: float = 10.0,
+                 consistent_rejects: int = 2, consistency_tol: float = 0.25):
         self.q = accel_sigma ** 2
         self.sigma_rel, self.gate = sigma_rel, gate
         self.max_rejects, self.w_min, self.v0_sigma = max_rejects, w_min, v0_sigma
+        self.consistent_rejects, self.consistency_tol = consistent_rejects, consistency_tol
+        self.reject_buf: list[float] = []
         self.x: np.ndarray | None = None
         self.P: np.ndarray | None = None
         self.t_last: float | None = None
@@ -71,6 +77,7 @@ class KalmanDistanceFilter:
         self.x = np.array([z, 0.0])
         self.P = np.diag([self._r(z, w), self.v0_sigma ** 2])
         self.t_last, self.rejects = t, 0
+        self.reject_buf = []
         return FilterOutput(z, True, float(np.sqrt(self.P[0, 0])), 0.0)
 
     def update(self, t: float, z: float, w: float = 1.0) -> FilterOutput:
@@ -90,6 +97,11 @@ class KalmanDistanceFilter:
         S = self.P[0, 0] + R
         if y * y / S > self.gate ** 2:
             self.rejects += 1
+            self.reject_buf = (self.reject_buf + [z])[-self.consistent_rejects:]
+            if self.consistent_rejects > 1 and len(self.reject_buf) == self.consistent_rejects:
+                buf = np.asarray(self.reject_buf)
+                if (buf.max() - buf.min()) / buf.mean() < self.consistency_tol:
+                    return self._init(t, float(buf.mean()), w)       # the state was the outlier
             if self.rejects >= self.max_rejects:
                 return self._init(t, z, w)
             return FilterOutput(float(self.x[0]), False, float(np.sqrt(self.P[0, 0])),
@@ -99,6 +111,7 @@ class KalmanDistanceFilter:
         self.x = self.x + K * y
         self.P = self.P - np.outer(K, self.P[0, :])
         self.rejects = 0
+        self.reject_buf = []
         return FilterOutput(float(self.x[0]), True, float(np.sqrt(self.P[0, 0])),
                             float(self.x[1]))
 

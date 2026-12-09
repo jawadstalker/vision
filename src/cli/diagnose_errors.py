@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import argparse
 import math
+from collections import defaultdict
 from pathlib import Path
+
+import numpy as np
 
 from ..evaluation.diagnose import (SPEED_BINS, by_attribute, by_bins, fy_by_video, load_records,
                                    looseness, worst)
@@ -50,6 +53,14 @@ def main() -> None:
     bands = ((0, 50), (50, 100), (100, 200), (200, 300), (300, 400), (400, 1000))
     _table("by true distance (m)", by_bins(recs, "gt", list(bands)))
     _table("by closing speed of the object (m/s, from the gt ranges)", by_bins(recs, "speed", list(SPEED_BINS)))
+    times: dict[str, set] = defaultdict(set)
+    for r in recs:
+        times[r["video"]].add(r["t"])
+    dts = {v: round(float(np.median(np.diff(sorted(t)))), 3) for v, t in times.items() if len(t) > 1}
+    print(f"time between consecutive annotated frames (median, s) per video: {dts}")
+    print("  (the temporal filter assumes roughly 0.05-0.2 s; much larger gaps make its results meaningless)")
+    _table("by scene", by_attribute(recs, "scene"))
+    _table("by camera", by_attribute(recs, "camera"))
     for key in [k.strip() for k in a.attrs.split(",") if k.strip()]:
         rows = by_attribute(recs, key)
         if rows:
