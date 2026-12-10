@@ -11,7 +11,7 @@ repository should be able to continue the project from here. Read sections 0-3 f
 1. Set up and verify (the tests need no GPU, no weights and no network):
    ```
    pip install -r requirements.txt
-   python -m pytest -q            # expect: about 111 passed (20-60 s; the count can differ by 1-2 between machines)
+   python -m pytest -q            # expect: about 124 passed (20-60 s; the count can differ by 1-2 between machines)
    python -m src.cli.<name> --help   # every command is a module in src/cli/
    ```
 2. Read: section 1 (goal), 2 (what is really verified), 3 (how this user works), 8 (results), 10 (roadmap).
@@ -166,14 +166,14 @@ src/data/                  frames (sampling), dataset (split by video AND scene)
 src/datasets/              cuboid, export (samples -> YOLO labels + gt csv), truckdrive, truckdrive_scan,
                            downloader (resumable HTTP Range download), inspect_scene, inspect_details
 src/evaluation/            metrics, evaluate (single target), match_eval (IoU matching, per band), diagnose,
-                           filter_compare, tune_confidence, box_scale (box-looseness fit), benchmark, perturb, robustness, records
+                           filter_compare, error_structure (error split between/within tracks), tune_confidence, box_scale (box-looseness fit), benchmark, perturb, robustness, records
 src/visualization/draw.py  overlay for the demo video
 src/cli/                   every command (python -m src.cli.<name>)
-tests/                     19 test modules, about 111 tests
+tests/                     19 test modules, about 124 tests
 ```
 
 Commands in `src/cli/`: adapt_truckdrive, benchmark, compare_filters, diagnose_errors, download_scene, evaluate,
-evaluate_dataset, export_samples, extract_frames, fit_box_scale, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
+error_structure, evaluate_dataset, export_samples, extract_frames, fit_box_scale, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
 mark_markers, robustness, run_demo, run_samples, save_frame, scan_truckdrive, suggest_roi, train, tune_confidence
 (`approx` lives in `src/calibration/approx.py`). `tests/test_stage7.py::test_every_cli_module_runs_as_main` runs
 `--help` for every module with a `main()` (a missing `__main__` guard once shipped silently).
@@ -303,6 +303,35 @@ bias -8.59 %; bands 50-100 8.6 % / 100-200 13.2 % / 200-300 12.4 % / 300-400 12.
 cases (a track held at 230 m for 4-5 samples) came from predictions made BEFORE patch 21 was applied on the user's machine; always regenerate
 `outputs\preds` after a patch. The remaining error is mostly the systematic low bias (box looseness), not the filter.
 
+Run D (T5, first real detector run; Windows CPU, the 4 narrow-camera videos of scene_12_38 and scene_28_1, 1289 GT objects 50-500 m,
+assumed target height 1.7 m for every car, `yolov8s.pt` COCO weights, class car, conf 0.25): `--roi 0,0.45,1,0.95 --imgsz 2560` recall 31.3 %,
+356 FP, filtered MAPE 10.07 % (n=404); whole frame `--imgsz 1280` recall 29.2 %, 208 FP, MAPE 9.71 % (n=377); oracle boxes with the same 1.7 m
+MAPE 10.75 % (bias +3.5 %). Recall by band, ROI vs whole frame: 100-200 m 45.4/45.9 %, 200-300 m 27.0/22.9 %, 300-400 m 9.3/4.0 %.
+Reading: the band helps only for far cars (+4-5 points) and adds FPs; recall is the bottleneck (45 % at 100-200 m in both), the distance error on
+found cars is the same as with oracle boxes (about 10 %, mostly the single assumed height). `fit_box_scale` on the YOLO boxes gave 1.047 / 1.035
+per scene, but applying it did not help (mean bias moved from about 0 to +4 %); keep box_scale 1.0. Hypothesis, not yet tested: ByteTrack outputs a
+new object only after a second matching frame, which loses cars with sparse samples (0.2 s apart); test with `run_samples --no-track`.
+
+Run E (same 4 videos and options as run D, `--no-track` = detector only, ROI 2560): recall **65.9 %** (against 31.3 % with ByteTrack), by band
+50-100 m 30.8 %, 100-200 m 75.7 %, 200-300 m 65.6 %, 300-400 m 51.1 %; MAPE 12.06 % on 850 found cars (bias +3.3 %; oracle with 1.7 m: 10.75 % on 1289).
+The FP count (1449) is not meaningful: the gt only holds cars at 50-500 m, so real cars closer than 50 m count as FP. Conclusion: ByteTrack with samples 0.2 s
+apart loses about half of the cars (a new object needs a second matching frame); that is an artifact of sparse samples, a continuous video does not
+have it. For sparse samples use `--tracking iou` (greedy IoU association, patch 25, not yet run with real weights).
+
+Run F (same 4 videos, ROI 2560, `--tracking iou`, assumed height 1.7 m): recall 65.9 % (unchanged, as expected), raw fused MAPE 12.06 % (bias +3.3 %),
+**filtered 12.58 %** (bias +4.4 %), Spearman(confidence, -error) **+0.13** (was +0.07; confidence bins 0.44 / 0.58 / 0.74 -> MAPE 15.3 / 12.5 / 10.0 %).
+The filter is worse than the raw range here; it was also worse for oracle boxes with the assumed 1.7 m (10.75 % vs 10.45 %) and better only with TRUE
+heights (13.59 -> 12.44 %, run B/C). Run G (below) shows that known heights do not change this. For the real project (one known car model) the meaningful test is the known-height one: `run_samples --mode yolo
+--object-heights` gives each detected box the true height of the gt object it overlaps (IoU >= 0.5; patch 26). Result: run G.
+
+Run G (known height: `--mode yolo --tracking iou --object-heights`, same 4 videos): raw fused MAPE **12.57 %** (bias -6.7 %), filtered 13.00 %
+(bias -6.0 %), Spearman +0.04. Known heights did NOT lower the error (assumed 1.7 m: 12.06 %); the bias flips from +3.3 % to -6.7 % because 1.7 m is above the real
+mean height and happened to offset the too-tall boxes. So the height scatter of the cars is not the main error; the box height error is.
+`compare_filters` (both runs, 850 matched samples): **no filter beats `none`**; the stronger the smoothing the worse (ema0.15 13.7 / 14.3 %); kalman with
+accel_sigma 1 / 3 / 6 is identical within 0.02 points. `fit_box_scale`: k = 1.102 (scene_12_38, 723 samples) vs 1.033 (scene_28_1, 127); the fit worsens the
+held-out scene_28_1 (bias -0.9 -> +9.2 %), keep box_scale 1.0. Reading (to be confirmed with `src.cli.error_structure`, patch 27): the error is mostly a
+constant offset per object, not jitter, so a temporal filter cannot reduce it.
+
 Observations from `diagnose_errors` on run B:
 - Every band is biased low by 6-9 %. With the TRUE heights the size-method depth is still only 0.89-0.91 of the true depth, i.e. the
   dataset's 2D boxes are about 10 % taller than the 3D box height (4 % in scene_28_1 alone). This is mostly an annotation-style effect;
@@ -383,7 +412,9 @@ check are written up (technical report).
 
 **T5 - Real detector on TruckDrive, with horizon cropping. IN PROGRESS (code in patch 23, never run with real weights).**
 `detection.roi` (fractions of the frame) makes the detector see only the horizon band; `suggest_roi` proposes it from the gt boxes (Validation
-scenes); `run_samples --mode yolo` takes `--roi --imgsz --conf --device --classes --max-samples`. A band at imgsz 2560 gives far cars 2x the pixels for
+scenes); `run_samples --mode yolo` takes `--roi --imgsz --conf --device --classes --max-samples --tracking {bytetrack,iou,none}`
+(sparse samples: use `iou`; runs D and E in section 8 show ByteTrack loses half of the cars there). `--object-heights` also works with
+`--mode yolo` (known-height simulation: a box takes the true height of the gt object it overlaps). A band at imgsz 2560 gives far cars 2x the pixels for
 about the cost of the whole frame at 1280. Boxes cut by the band's top/bottom edge are dropped (watch recall; widen the margin if it drops). Next:
 run it on scene_28_1 / scene_12_38 (and the newly downloaded scenes), then `evaluate_dataset` (recall per band) and `diagnose_errors`
 with `--target-height 1.7`, then `fit_box_scale` on the YOLO predictions (YOLO boxes need their own factor). The user's GPU has 2 GB: use CPU

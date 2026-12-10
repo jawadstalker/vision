@@ -15,6 +15,7 @@ detection:
   classes: [2]            # COCO: 2 = car (target height_m below is for cars only)
   device: null            # null = auto, or "cpu", "0"
   tracker: bytetrack.yaml
+  tracking: bytetrack     # bytetrack (continuous video) | iou (sparse samples, e.g. TruckDrive) | none (detector only)
   roi: null               # horizon band [x0, y0, x1, y1] as fractions of the frame, e.g. [0, 0.35, 1, 0.65]; the
                           # detector only sees it (use a larger imgsz with it). Find it with src.cli.suggest_roi
 

@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from .calibration.camera_model import CameraCalib
-from .detection.tracker import TrackerBackend
+from .detection.tracker import TrackedDetection, TrackerBackend
 from .distance.estimator import DistanceEstimator, DistanceOutput
 from .stabilization.shake import ShakeEstimator
 
@@ -56,7 +56,9 @@ class DistancePipeline:
             tracks.append(TrackResult(d.track_id, d.bbox, d.conf, d.cls, out))
         return FrameResult(frame_idx, t, tracks)
 
-    def process_frame(self, frame: np.ndarray, frame_idx: int, t: float) -> FrameResult:
+    def process_frame(self, frame: np.ndarray, frame_idx: int, t: float,
+                      height_for: Callable[[TrackedDetection], float | None] | None = None) -> FrameResult:
+        """height_for: optional function detection -> real height in m (None = use the configured height)."""
         w, h = self.estimator.calib.image_size
         if frame.shape[1] != w or frame.shape[0] != h:
             raise ValueError(
@@ -66,7 +68,10 @@ class DistancePipeline:
         shift = (0.0, 0.0)
         if self.stabilizer is not None:
             shift = self.stabilizer.update(frame, [d.bbox for d in dets])
-        return self.process_detections(dets, frame_idx, t, frame, shift)
+        heights = None
+        if height_for is not None:
+            heights = {d.track_id: h for d in dets if (h := height_for(d)) is not None}
+        return self.process_detections(dets, frame_idx, t, frame, shift, heights)
 
     def run_video(self, path: str | Path, max_frames: int | None = None,
                   transform: Callable[[np.ndarray, int], np.ndarray] | None = None
@@ -130,7 +135,7 @@ def build_pipeline(cfg: dict, weights: str | None = None, stabilize: bool | None
         backend = UltralyticsByteTrack(
             weights or det["weights"], imgsz=det["imgsz"], conf=det["conf"], iou=det["iou"],
             classes=det.get("classes"), device=det.get("device"), tracker=det["tracker"],
-            roi=det.get("roi"))
+            roi=det.get("roi"), tracking=det.get("tracking", "bytetrack"))
     estimator = DistanceEstimator(calib, cfg["target"]["height_m"], cfg)
     if stabilize_ref is not None:
         stabilize = True

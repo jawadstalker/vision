@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 
 from .calibration.camera_model import CameraCalib
-from .detection.tracker import TrackedDetection, TrackerBackend
+from .detection.tracker import TrackedDetection, TrackerBackend, iou_xyxy
 from .distance.estimator import DistanceEstimator
 from .pipeline import DistancePipeline, FrameResult
 
@@ -76,6 +76,15 @@ class OracleBackend:
             box = np.array([float(r["x1"]), float(r["y1"]), float(r["x2"]), float(r["y2"])])
             self.by_frame.setdefault(int(r["frame"]), []).append((self.id_map[r["obj_id"]], box))
 
+    def match_height(self, frame_idx: int, bbox, iou_thr: float = 0.5) -> float | None:
+        """True height (m) of the gt object that a detected box overlaps most (IoU >= iou_thr), else None."""
+        best, height = iou_thr, None
+        for tid, box in self.by_frame.get(frame_idx, []):
+            v = iou_xyxy(bbox, box)
+            if v >= best and tid in self.heights:
+                best, height = v, self.heights[tid]
+        return height
+
     def detections(self, frame_idx: int) -> list[TrackedDetection]:
         out = []
         for tid, box in self.by_frame.get(frame_idx, []):
@@ -94,11 +103,16 @@ class _NoBackend:
 def run_sequence(samples: list[dict], estimator: DistanceEstimator, *,
                  oracle: OracleBackend | None = None,
                  backend: TrackerBackend | None = None,
-                 object_heights: bool = False) -> Iterator[FrameResult]:
+                 object_heights: bool = False,
+                 gt_heights: OracleBackend | None = None) -> Iterator[FrameResult]:
     """object_heights (oracle only): give every object its TRUE height instead of one assumed
-    height. This models the intended use case (a target whose height is known, e.g. one car model)."""
+    height. This models the intended use case (a target whose height is known, e.g. one car model).
+    gt_heights (real detector only): the same idea for detected boxes: each box takes the true height of the
+    gt object it overlaps (IoU >= 0.5); boxes that overlap no gt object (false positives) keep the assumed height."""
     if (oracle is None) == (backend is None):
         raise ValueError("Give exactly one of oracle or backend")
+    if gt_heights is not None and (backend is None or not gt_heights.heights):
+        raise ValueError("gt_heights needs a real detector backend and a gt file with a height_m column")
     if object_heights and (oracle is None or not oracle.heights):
         raise ValueError("object_heights needs oracle mode and a gt file with a height_m column")
     pipe = DistancePipeline(backend or _NoBackend(), estimator)
@@ -108,4 +122,5 @@ def run_sequence(samples: list[dict], estimator: DistanceEstimator, *,
             yield pipe.process_detections(oracle.detections(idx), idx, t, None,
                                           heights=oracle.heights if object_heights else None)
         else:
-            yield pipe.process_frame(read_image(s["image"]), idx, t)
+            hf = None if gt_heights is None else (lambda d, i=idx: gt_heights.match_height(i, d.bbox))
+            yield pipe.process_frame(read_image(s["image"]), idx, t, height_for=hf)
