@@ -11,7 +11,7 @@ repository should be able to continue the project from here. Read sections 0-3 f
 1. Set up and verify (the tests need no GPU, no weights and no network):
    ```
    pip install -r requirements.txt
-   python -m pytest -q            # expect: about 124 passed (20-60 s; the count can differ by 1-2 between machines)
+   python -m pytest -q            # expect: about 126 passed (20-60 s; the count can differ by 1-2 between machines)
    python -m src.cli.<name> --help   # every command is a module in src/cli/
    ```
 2. Read: section 1 (goal), 2 (what is really verified), 3 (how this user works), 8 (results), 10 (roadmap).
@@ -169,11 +169,11 @@ src/evaluation/            metrics, evaluate (single target), match_eval (IoU ma
                            filter_compare, error_structure (error split between/within tracks), tune_confidence, box_scale (box-looseness fit), benchmark, perturb, robustness, records
 src/visualization/draw.py  overlay for the demo video
 src/cli/                   every command (python -m src.cli.<name>)
-tests/                     19 test modules, about 124 tests
+tests/                     20 test modules, about 126 tests
 ```
 
 Commands in `src/cli/`: adapt_truckdrive, benchmark, compare_filters, diagnose_errors, download_scene, evaluate,
-error_structure, evaluate_dataset, export_samples, extract_frames, fit_box_scale, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
+error_structure, evaluate_dataset, export_samples, extract_frames, fit_box_scale, screen_features, hf_scene_size, inspect_details, inspect_scene, make_dataset, make_gt,
 mark_markers, robustness, run_demo, run_samples, save_frame, scan_truckdrive, suggest_roi, train, tune_confidence
 (`approx` lives in `src/calibration/approx.py`). `tests/test_stage7.py::test_every_cli_module_runs_as_main` runs
 `--help` for every module with a `main()` (a missing `__main__` guard once shipped silently).
@@ -247,6 +247,7 @@ python -m src.cli.run_samples --samples data\samples.jsonl --mode oracle --bbox-
 python -m src.cli.evaluate_dataset --gt data\gt --pred outputs\preds --bands 50-100,100-200,200-300,300-400,400-500
 python -m src.cli.diagnose_errors --gt data\gt --pred outputs\preds --samples data\samples.jsonl
 python -m src.cli.run_samples --samples data\samples.jsonl --mode yolo --weights yolov8n.pt --target-height 1.7 --out outputs\preds_yolo
+python -m src.cli.screen_features --gt data\gt --pred outputs\preds   # which features rank |error| (same sign in every scene)
 python -m src.cli.fit_box_scale --gt data\gt --pred outputs\preds --min-range 50 --max-range 500   # box looseness; Validation scenes only
 python -m src.cli.suggest_roi --samples data\samples.jsonl --gt data\gt                              # horizon band for the detector
 python -m src.cli.run_samples --samples data\samples.jsonl --mode yolo --roi 0,0.35,1,0.65 --imgsz 2560 --device cpu --max-samples 40 --target-height 1.7 --out outputs\preds_yolo
@@ -331,6 +332,15 @@ mean height and happened to offset the too-tall boxes. So the height scatter of 
 accel_sigma 1 / 3 / 6 is identical within 0.02 points. `fit_box_scale`: k = 1.102 (scene_12_38, 723 samples) vs 1.033 (scene_28_1, 127); the fit worsens the
 held-out scene_28_1 (bias -0.9 -> +9.2 %), keep box_scale 1.0. Reading (to be confirmed with `src.cli.error_structure`, patch 27): the error is mostly a
 constant offset per object, not jitter, so a temporal filter cannot reduce it.
+
+Run H (`src.cli.error_structure`, patch 27): total RMS 14.6 % (known height) / 12.5 % (1.7 m) = between-track 13.5 / 10.8 % + within-track 5.5 / 6.2 %;
+between share 0.86 / 0.75, lag-1 autocorrelation +0.24. The error is a per-object offset; a temporal filter can only touch the 5-6 % within part.
+Run I/J (held-out scene_21_23, narrow cameras, 1388 GT, frozen settings: ROI 0.45-0.95, imgsz 2560, `--tracking iou`, `--object-heights`): oracle true
+heights raw 9.10 %, filtered 9.40 %. YOLO known heights: recall 73.9 % (50-100 m 87.1, 100-200 89.8, 200-300 64.7, 300-400 66.4), raw 11.21 % (bias -3.9 %),
+filtered 11.44 %, Spearman +0.06. `compare_filters`: none 11.21 best, kalman 11.43, median5 11.43, ema0.15 13.70. `error_structure`: total 12.0 % = between 10.6 +
+within 5.6, between share 0.78. `fit_box_scale`: k = 1.072 (three scenes: 1.033 / 1.072 / 1.102). Conclusion: filter has no value on this sparse 0.2 s data
+(recheck on real 30 fps video); box_scale stays 1.0 until a pooled value is validated leave-one-scene-out; confidence Spearman still +0.04..+0.14 (criterion not met).
+`src.cli.screen_features` (patch 28) ranks candidate confidence features per scene (same sign in every scene required) before the weights are re-tuned.
 
 Observations from `diagnose_errors` on run B:
 - Every band is biased low by 6-9 %. With the TRUE heights the size-method depth is still only 0.89-0.91 of the true depth, i.e. the

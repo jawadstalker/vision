@@ -50,3 +50,5 @@ weights/
 # Local secrets / env
 .env
 *.local
+
+update-*.zip
